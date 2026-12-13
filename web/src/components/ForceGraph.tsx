@@ -12,7 +12,7 @@ import {
   type SimulationNodeDatum,
 } from "d3-force";
 import type { GraphEdge, GraphNode } from "../lib/types";
-import { Checkbox } from "./ui";
+import { Checkbox, Button, Label, Input } from "./ui";
 
 const WIDTH = 1000;
 const HEIGHT = 700;
@@ -34,10 +34,7 @@ const KIND_COLOR: Record<GraphNode["kind"], string> = {
   cocited: "--color-graph-cocited",
 };
 
-const EDGE_STYLE: Record<
-  GraphEdge["type"],
-  { stroke: string; dash: number[]; opacity: number }
-> = {
+const EDGE_STYLE: Record<GraphEdge["type"], { stroke: string; dash: number[]; opacity: number }> = {
   cites: { stroke: "--color-edge-cites", dash: [], opacity: 0.75 },
   coupled: { stroke: "--color-edge-coupled", dash: [5, 4], opacity: 0.6 },
   cocited: { stroke: "--color-edge-cocited", dash: [2, 4], opacity: 0.5 },
@@ -195,6 +192,7 @@ export function ForceGraph({
       const { width, height, dpr } = sizeRef.current;
       const viewport = viewportRef.current;
       const scale = Math.min(width / WIDTH, height / HEIGHT);
+      if (!scale) return;
       const offsetX = (width - WIDTH * scale) / 2;
       const offsetY = (height - HEIGHT * scale) / 2;
 
@@ -212,7 +210,7 @@ export function ForceGraph({
       const selected = selectedRef.current;
       const hovered = hoverRef.current;
       const focus = hovered ?? selected;
-      const focusedNeighbors = focus ? neighbors.get(focus) ?? new Set() : null;
+      const focusedNeighbors = focus ? (neighbors.get(focus) ?? new Set()) : null;
       const range = yearRangeRef.current;
       const isVisible = (node: SimNode) => {
         if (!range) return true;
@@ -227,10 +225,7 @@ export function ForceGraph({
         if (source.x == null || source.y == null) continue;
         if (target.x == null || target.y == null) continue;
         if (!isVisible(source) || !isVisible(target)) continue;
-        const dim =
-          focus != null &&
-          source.id !== focus &&
-          target.id !== focus;
+        const dim = focus != null && source.id !== focus && target.id !== focus;
         const style = EDGE_STYLE[link.type];
         ctx.globalAlpha = dim ? style.opacity * 0.12 : style.opacity;
         ctx.strokeStyle = colors.edge[link.type];
@@ -249,8 +244,7 @@ export function ForceGraph({
         if (!isVisible(node)) continue;
         const isSelected = node.id === selected;
         const isHovered = node.id === hovered;
-        const inFocus =
-          focus == null || node.id === focus || (focusedNeighbors?.has(node.id) ?? false);
+        const inFocus = focus == null || node.id === focus || (focusedNeighbors?.has(node.id) ?? false);
         ctx.beginPath();
         ctx.arc(node.x, node.y, radius(node) + (isSelected ? 4 : 0), 0, Math.PI * 2);
         ctx.fillStyle = colors[node.kind];
@@ -261,17 +255,17 @@ export function ForceGraph({
         ctx.strokeStyle = isSelected ? colors.ink : colors.nodeStroke;
         ctx.stroke();
 
-        const showLabel =
-          node.kind === "seed" || isSelected || isHovered || (focus != null && inFocus);
+        const showLabel = node.kind === "seed" || isSelected || isHovered || (focus != null && inFocus);
         if (showLabel) {
-          ctx.font = `${isSelected || isHovered ? 12 : 11}px system-ui, sans-serif`;
+          const fontSize = (isSelected || isHovered ? 14 : 12) / (scale * viewport.k);
+          ctx.font = `${fontSize}px "Inter Variable", sans-serif`;
           ctx.textAlign = "center";
           ctx.fillStyle = colors.ink;
           ctx.globalAlpha = inFocus ? 1 : 0.3;
           ctx.fillText(
             truncate(node.label, isSelected || isHovered ? 52 : 34),
             node.x,
-            node.y - radius(node) - 8,
+            node.y - radius(node) - fontSize * 0.6,
           );
           ctx.globalAlpha = 1;
         }
@@ -289,7 +283,10 @@ export function ForceGraph({
       .force("link", linkForce)
       .force("charge", forceManyBody().strength(-190))
       .force("center", forceCenter(WIDTH / 2, HEIGHT / 2))
-      .force("collide", forceCollide<SimNode>().radius((node) => radius(node) + 6))
+      .force(
+        "collide",
+        forceCollide<SimNode>().radius((node) => radius(node) + 6),
+      )
       .on("tick", draw);
 
     if (timelineRef.current) {
@@ -301,10 +298,13 @@ export function ForceGraph({
       const span = Math.max(1, high - low);
       simulation
         .force("center", null)
-        .force("x", forceX<SimNode>((node) => {
-          if (node.year == null) return WIDTH / 2;
-          return 60 + ((node.year - low) / span) * (WIDTH - 120);
-        }).strength(0.9))
+        .force(
+          "x",
+          forceX<SimNode>((node) => {
+            if (node.year == null) return WIDTH / 2;
+            return 60 + ((node.year - low) / span) * (WIDTH - 120);
+          }).strength(0.9),
+        )
         .force("y", forceY<SimNode>(HEIGHT / 2).strength(0.06))
         .alpha(1)
         .restart();
@@ -441,78 +441,74 @@ export function ForceGraph({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs text-slate-300">
-        <span className="font-medium text-slate-400">Edges</span>
+      <div className="card scout-card flex-row flex-wrap items-center gap-3 px-3 py-2 text-xs text-foreground">
+        <span className="font-medium text-muted-foreground">Edges</span>
         {EDGE_TYPES.map((type) => (
-          <label key={type} className="flex cursor-pointer items-center gap-1.5">
+          <Label key={type} className="flex cursor-pointer items-center gap-1.5">
             <Checkbox
               checked={enabled[type]}
-              onCheckedChange={(value) =>
-                setEnabled((prev) => ({ ...prev, [type]: value === true }))
+              onChange={({ target: { checked } }) =>
+                setEnabled((prev) => ({ ...prev, [type]: checked }))
               }
               aria-label={type}
             />
             <span className="capitalize">{type}</span>
-          </label>
+          </Label>
         ))}
 
         {minYear != null && maxYear != null && minYear !== maxYear ? (
-          <span className="ml-auto flex items-center gap-2">
-            <span className="text-slate-400">Year</span>
-            <input
+          <span className="flex flex-wrap items-center gap-2 sm:ml-auto">
+            <span className="text-muted-foreground">Year</span>
+            <Input
               type="range"
+              aria-label="First year"
               min={minYear}
               max={maxYear}
               value={yearRange ? yearRange[0] : minYear}
-              onChange={(event) =>
-                setYearRange([Number(event.target.value), yearRange?.[1] ?? maxYear])
-              }
-              className="w-24 accent-sky-500"
+              onChange={(event) => setYearRange([Number(event.target.value), yearRange?.[1] ?? maxYear])}
+              className="w-24 bg-transparent"
             />
-            <input
+            <Input
               type="range"
+              aria-label="Last year"
               min={minYear}
               max={maxYear}
               value={yearRange ? yearRange[1] : maxYear}
-              onChange={(event) =>
-                setYearRange([yearRange?.[0] ?? minYear, Number(event.target.value)])
-              }
-              className="w-24 accent-sky-500"
+              onChange={(event) => setYearRange([yearRange?.[0] ?? minYear, Number(event.target.value)])}
+              className="w-24 bg-transparent"
             />
-            <span className="tabular-nums text-slate-400">
+            <span className="tabular-nums text-muted-foreground">
               {yearRange ? `${yearRange[0]}–${yearRange[1]}` : `${minYear}–${maxYear}`}
             </span>
           </span>
         ) : null}
 
         <span className="flex items-center gap-1.5">
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={() => zoomBy(1.2)}
-            className="rounded border border-slate-700 px-2 py-0.5 hover:bg-slate-800"
+            className="h-7 px-2"
             aria-label="Zoom in"
           >
             +
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={() => zoomBy(1 / 1.2)}
-            className="rounded border border-slate-700 px-2 py-0.5 hover:bg-slate-800"
+            className="h-7 px-2"
             aria-label="Zoom out"
           >
             −
-          </button>
-          <button
-            type="button"
-            onClick={resetView}
-            className="rounded border border-slate-700 px-2 py-0.5 hover:bg-slate-800"
-          >
+          </Button>
+          <Button variant="ghost" size="sm" onClick={resetView} className="h-7 px-2">
             Reset
-          </button>
+          </Button>
         </span>
       </div>
 
-      <div className="relative overflow-hidden rounded-lg border border-slate-800 bg-slate-950/60">
+      <div className="card relative gap-0 p-0">
         <canvas
           ref={canvasRef}
           onPointerDown={handlePointerDown}
@@ -525,11 +521,23 @@ export function ForceGraph({
           onWheel={handleWheel}
           role="img"
           aria-label={`Citation network with ${nodes.length} nodes and ${edges.length} edges`}
-          className="block h-[520px] w-full cursor-grab touch-none active:cursor-grabbing"
+          className="block h-[340px] sm:h-[520px] w-full cursor-grab touch-none active:cursor-grabbing"
         />
+        <ul className="flex flex-wrap justify-center gap-x-5 gap-y-2 border-t border-border p-4 text-xs text-muted-foreground">
+          {Object.entries(KIND_COLOR).map(([kind, color]) => (
+            <li key={kind} className="flex items-center gap-2">
+              <span className="size-3 rounded-full" style={{ backgroundColor: `var(${color})` }} />
+              {kind === "seed"
+                ? "Seed paper"
+                : kind === "citation"
+                  ? "Citing paper"
+                  : kind === "reference"
+                    ? "Reference"
+                    : "Co-cited"}
+            </li>
+          ))}
+        </ul>
       </div>
     </div>
   );
 }
-
-

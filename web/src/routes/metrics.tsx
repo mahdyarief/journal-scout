@@ -10,8 +10,9 @@ import {
   PageHeader,
   LoadingLine,
   Spinner,
-  ToggleGroup,
-  ToggleGroupItem,
+  RadioGroup,
+  Label,
+  Table,
 } from "../components/ui";
 
 type MetricCard = { key: string; label: string; hint: string };
@@ -75,7 +76,7 @@ function MetricGroup({
 }) {
   return (
     <section className="space-y-2">
-      <h2 className="m-0 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+      <h2 className="m-0 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         {title}
       </h2>
       <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -85,13 +86,13 @@ function MetricGroup({
             raw === null || raw === undefined ? "-" : typeof raw === "number" ? raw : String(raw);
           return (
             <Card key={card.key} className="px-3 py-2.5">
-              <p className="m-0 text-[11px] font-medium uppercase tracking-wide text-slate-400">
+              <p className="m-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">
                 {card.label}
               </p>
-              <p className="m-0 mt-1 text-xl font-semibold tabular-nums leading-tight text-slate-50">
+              <p className="m-0 mt-1 text-xl font-semibold tabular-nums leading-tight text-foreground">
                 {display}
               </p>
-              <p className="m-0 mt-0.5 text-[11px] leading-snug text-slate-400">{card.hint}</p>
+              <p className="m-0 mt-0.5 text-xs leading-snug text-muted-foreground">{card.hint}</p>
             </Card>
           );
         })}
@@ -105,13 +106,13 @@ function CitationsByYearTable({ data }: { data: MetricsResponse }) {
   if (rows.length === 0) return null;
   return (
     <section className="space-y-2">
-      <h2 className="m-0 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+      <h2 className="m-0 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         Citations per year
       </h2>
       <Card className="overflow-x-auto">
-        <table className="w-full border-collapse text-[13px]">
+        <Table className="w-full border-collapse text-[13px]">
           <thead>
-            <tr className="border-b border-slate-800 text-left text-[11px] uppercase tracking-wide text-slate-400">
+            <tr className="border-b border-border text-left text-xs uppercase tracking-wide text-muted-foreground">
               <th className="px-3 py-2 font-medium">Year</th>
               <th className="px-3 py-2 text-right font-medium">Papers</th>
               <th className="px-3 py-2 text-right font-medium">Citations</th>
@@ -120,19 +121,17 @@ function CitationsByYearTable({ data }: { data: MetricsResponse }) {
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={row.year} className="border-b border-slate-800/60 last:border-0">
-                <td className="px-3 py-1.5 tabular-nums text-slate-300">{row.year}</td>
-                <td className="px-3 py-1.5 text-right tabular-nums text-slate-300">{row.papers}</td>
-                <td className="px-3 py-1.5 text-right tabular-nums text-slate-300">
-                  {row.citations}
-                </td>
-                <td className="px-3 py-1.5 text-right tabular-nums text-slate-400">
+              <tr key={row.year} className="border-b border-border last:border-0">
+                <td className="px-3 py-1.5 tabular-nums text-foreground">{row.year}</td>
+                <td className="px-3 py-1.5 text-right tabular-nums text-foreground">{row.papers}</td>
+                <td className="px-3 py-1.5 text-right tabular-nums text-foreground">{row.citations}</td>
+                <td className="px-3 py-1.5 text-right tabular-nums text-muted-foreground">
                   {row.cumulative_citations}
                 </td>
               </tr>
             ))}
           </tbody>
-        </table>
+        </Table>
       </Card>
     </section>
   );
@@ -183,107 +182,97 @@ export function MetricsPage() {
 
       <Card className="space-y-2 p-2.5">
         <form onSubmit={submit} className="space-y-2">
-        <div className="flex flex-col gap-1.5 lg:flex-row lg:items-center">
-          <ToggleGroup
-            type="single"
-            value={searchBy}
-            onValueChange={(value) => {
-              if (value) setSearchBy(value as typeof searchBy);
-            }}
-            className="shrink-0 text-[11px]"
-          >
-            {(["author", "query"] as const).map((option) => (
-              <ToggleGroupItem key={option} value={option}>
-                {option === "author" ? "Author" : "Topic query"}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-
-          <ToggleGroup
-            type="single"
-            value={metricMode}
-            onValueChange={(value) => {
-              if (value) setMetricMode(value as typeof metricMode);
-            }}
-            className="shrink-0 text-[11px]"
-          >
-            {(["basic", "extended"] as const).map((option) => (
-              <ToggleGroupItem key={option} value={option}>
-                {option === "basic" ? "Basic" : "Extended"}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-
-          <Input
-            value={value}
-            onChange={(event) => setValue(event.target.value)}
-            placeholder={searchBy === "author" ? "e.g. Harzing, Anne-Wil" : "e.g. bibliometric analysis"}
-            aria-label={searchBy === "author" ? "Author name" : "Topic query"}
-            className="min-w-0 flex-1"
-          />
-
-          <label className="flex shrink-0 items-center gap-1.5 text-[11px] text-slate-400">
-            per source
-            <Input
-              type="number"
-              min={1}
-              max={200}
-              value={limit}
-              onChange={(event) => setLimit(Number(event.target.value) || 50)}
-              controlSize="sm"
-              className="w-20"
+          <div className="flex flex-col gap-1.5 lg:flex-row lg:items-center">
+            <RadioGroup
+              label="Search by"
+              value={searchBy}
+              onChange={setSearchBy}
+              options={[
+                ["author", "Author"],
+                ["query", "Topic query"],
+              ]}
             />
-          </label>
 
-          <Button type="submit" disabled={loading}>
-            {loading ? (
-              <>
-                <Spinner size="xs" />
-                Computing…
-              </>
-            ) : (
-              "Compute"
-            )}
-          </Button>
-        </div>
+            <RadioGroup
+              label="Metrics"
+              value={metricMode}
+              onChange={setMetricMode}
+              options={[
+                ["basic", "Basic"],
+                ["extended", "Extended"],
+              ]}
+            />
 
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-800 pt-2 text-[11px] text-slate-400">
-          <span className="font-medium uppercase tracking-wide">Year range</span>
-          <label className="flex items-center gap-1.5">
-            from
             <Input
-              type="number"
-              min={1900}
-              max={2100}
-              value={yearFrom}
-              onChange={(event) => setYearFrom(event.target.value)}
-              placeholder="any"
-              controlSize="sm"
-              className="w-20"
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+              placeholder={
+                searchBy === "author" ? "e.g. Harzing, Anne-Wil" : "e.g. bibliometric analysis"
+              }
+              aria-label={searchBy === "author" ? "Author name" : "Topic query"}
+              className="min-w-0 flex-1"
             />
-          </label>
-          <label className="flex items-center gap-1.5">
-            to
-            <Input
-              type="number"
-              min={1900}
-              max={2100}
-              value={yearTo}
-              onChange={(event) => setYearTo(event.target.value)}
-              placeholder="any"
-              controlSize="sm"
-              className="w-20"
-            />
-          </label>
-        </div>
+
+            <Label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+              per source
+              <Input
+                type="number"
+                min={1}
+                max={200}
+                value={limit}
+                onChange={(event) => setLimit(Number(event.target.value) || 50)}
+                controlSize="sm"
+                className="w-20"
+              />
+            </Label>
+
+            <Button type="submit" disabled={loading}>
+              {loading ? (
+                <>
+                  <Spinner size="xs" />
+                  Computing…
+                </>
+              ) : (
+                "Compute"
+              )}
+            </Button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-2 text-xs text-muted-foreground">
+            <span className="font-medium uppercase tracking-wide">Year range</span>
+            <Label className="flex items-center gap-1.5">
+              from
+              <Input
+                type="number"
+                min={1900}
+                max={2100}
+                value={yearFrom}
+                onChange={(event) => setYearFrom(event.target.value)}
+                placeholder="any"
+                controlSize="sm"
+                className="w-20"
+              />
+            </Label>
+            <Label className="flex items-center gap-1.5">
+              to
+              <Input
+                type="number"
+                min={1900}
+                max={2100}
+                value={yearTo}
+                onChange={(event) => setYearTo(event.target.value)}
+                placeholder="any"
+                controlSize="sm"
+                className="w-20"
+              />
+            </Label>
+          </div>
         </form>
       </Card>
 
       {error && <Alert>{error}</Alert>}
 
-      {loading && (
-        <LoadingLine>Collecting citations from every provider…</LoadingLine>
-      )}
+      {loading && <LoadingLine>Collecting citations from every provider…</LoadingLine>}
 
       {data?.errors && Object.keys(data.errors).length > 0 && (
         <Alert tone="warn">
@@ -299,13 +288,10 @@ export function MetricsPage() {
         <div className="space-y-4">
           {lastQuery && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <Card className="px-2.5 py-1 text-[11px] tabular-nums text-slate-300">
+              <Card className="px-2.5 py-1 text-xs tabular-nums text-foreground">
                 {data.papers} papers · {data.total_citations} citations
               </Card>
-              <AnchorButton
-                href={metricsCsvUrl(lastQuery)}
-                download="metrics.csv"
-              >
+              <AnchorButton href={metricsCsvUrl(lastQuery)} download="metrics.csv">
                 Download CSV
               </AnchorButton>
               <AnchorButton

@@ -8,16 +8,16 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:e2e": "playwright test --config e2e/playwright.config.ts",
+    "test:e2e:write": "bash e2e/fixtures/run_e2e.sh write",
+    "test:e2e:readonly": "bash e2e/fixtures/run_e2e.sh readonly",
+    "test:e2e:disabled": "bash e2e/fixtures/run_e2e.sh disabled"
   },
   "dependencies": {
-    "@radix-ui/react-checkbox": "^1.4.1",
-    "@radix-ui/react-label": "^2.1.17",
-    "@radix-ui/react-select": "^2.4.1",
-    "@radix-ui/react-slot": "^1.5.0",
-    "@radix-ui/react-toggle-group": "^1.2.1",
+    "@fontsource-variable/inter": "^5.3.1",
     "@tanstack/react-router": "^1.170.46",
-    "class-variance-authority": "^0.7.1",
+    "basecoat-css": "^1.4.5",
     "clsx": "^2.1.1",
     "d3-force": "^3.0.0",
     "lucide-react": "^1.74.0",
@@ -26,6 +26,7 @@
     "tailwind-merge": "^3.7.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/d3-force": "^3.0.10",
     "@types/react": "^19.3.0",

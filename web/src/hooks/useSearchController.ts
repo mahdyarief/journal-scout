@@ -112,6 +112,7 @@ export function useSearchController() {
       (condition) => condition.value.trim() !== "",
     );
     if (!term && !hasConditions) return;
+    setDrawerPaper(null);
     setLoading(true);
     setError(null);
     setSelectedIds(new Set());
@@ -130,6 +131,7 @@ export function useSearchController() {
   // Loads an archived result set without calling /api/search, so replaying a
   // history row never appends a duplicate entry to that same history.
   async function loadCached(searchId: string) {
+    setDrawerPaper(null);
     setLoading(true);
     setError(null);
     setSelectedIds(new Set());

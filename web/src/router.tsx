@@ -11,6 +11,9 @@ import { MetricsPage } from "./routes/metrics";
 import { PdfPage } from "./routes/pdf";
 import { SearchPage } from "./routes/search";
 import { DocsPage } from "./routes/docs";
+import { LibraryPage } from "./routes/library";
+import { LibraryProjectsPage } from "./routes/libraryProjects";
+import { LibraryImportsPage } from "./routes/libraryImports";
 
 const rootRoute = createRootRoute({ component: AppShell });
 
@@ -91,6 +94,24 @@ const docsRoute = createRoute({
   component: DocsPage,
 });
 
+const libraryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/library",
+  component: LibraryPage,
+});
+
+const libraryProjectsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/library/projects",
+  component: LibraryProjectsPage,
+});
+
+const libraryImportsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/library/imports",
+  component: LibraryImportsPage,
+});
+
 const routeTree = rootRoute.addChildren([
   searchRoute,
   graphRoute,
@@ -99,6 +120,9 @@ const routeTree = rootRoute.addChildren([
   historyRoute,
   landscapeRoute,
   docsRoute,
+  libraryRoute,
+  libraryProjectsRoute,
+  libraryImportsRoute,
 ]);
 
 export const router = createRouter({ routeTree });

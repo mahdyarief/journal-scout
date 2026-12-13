@@ -13,6 +13,7 @@ import {
   LoadingLine,
   PageHeader,
   Spinner,
+  Label,
 } from "../components/ui";
 
 function nodeIdForPaper(paper: Paper): string {
@@ -129,8 +130,7 @@ export function GraphPage() {
     };
   }, [identifier, limit, citingLimit]);
 
-  const selected: GraphNode | null =
-    data?.nodes?.find((node) => node.id === selectedId) ?? null;
+  const selected: GraphNode | null = data?.nodes?.find((node) => node.id === selectedId) ?? null;
 
   const expand = async (kind: "references" | "citations") => {
     if (!selected) return;
@@ -171,7 +171,7 @@ export function GraphPage() {
         description="Direct citations, second-hop references, bibliographic coupling and co-citation around one seed paper. Click a node to inspect it, then expand it to keep exploring."
       />
 
-      <Card className="p-2.5">
+      <Card className="p-4">
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -182,16 +182,16 @@ export function GraphPage() {
           }}
         >
           <div className="flex flex-col gap-2 lg:flex-row lg:items-end">
-            <label className="flex min-w-0 flex-1 flex-col gap-1 text-[11px] text-slate-400">
+            <Label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-muted-foreground">
               Seed identifier (DOI, Scopus id, OpenAlex id)
               <Input
                 value={seedInput}
                 onChange={(event) => setSeedInput(event.target.value)}
                 placeholder="10.1145/3292500.3330701"
               />
-            </label>
+            </Label>
             <div className="flex flex-wrap items-end gap-1.5">
-              <label className="flex flex-col gap-1 text-[11px] text-slate-400">
+              <Label className="flex flex-col gap-1 text-xs text-muted-foreground">
                 refs / cites
                 <Input
                   type="number"
@@ -202,8 +202,8 @@ export function GraphPage() {
                   controlSize="sm"
                   className="w-24"
                 />
-              </label>
-              <label className="flex flex-col gap-1 text-[11px] text-slate-400">
+              </Label>
+              <Label className="flex flex-col gap-1 text-xs text-muted-foreground">
                 citing refs
                 <Input
                   type="number"
@@ -214,7 +214,7 @@ export function GraphPage() {
                   controlSize="sm"
                   className="w-24"
                 />
-              </label>
+              </Label>
               <Button type="submit" disabled={loading}>
                 {loading ? (
                   <>
@@ -226,7 +226,6 @@ export function GraphPage() {
                 )}
               </Button>
               <Button
-                type="button"
                 onClick={() => setTimeline((value) => !value)}
                 variant={timeline ? "primary" : "ghost"}
               >
@@ -267,7 +266,7 @@ export function GraphPage() {
       )}
 
       {data?.nodes && data.nodes.length > 0 ? (
-        <div className="grid gap-2.5 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_396px]">
           <ForceGraph
             nodes={data.nodes}
             edges={data.edges ?? []}
@@ -279,26 +278,24 @@ export function GraphPage() {
             {selected ? (
               <div className="space-y-2">
                 <div className="flex items-center gap-1.5">
-                  <span className="inline-block rounded border border-slate-700 bg-slate-800/60 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-slate-400">
+                  <Chip className="inline-block border-border bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
                     {selected.kind}
-                  </span>
+                  </Chip>
                   {selected.community != null && <Chip>cluster {selected.community}</Chip>}
                   {selected.is_open_access && <Chip>open access</Chip>}
                 </div>
-                <h2 className="m-0 text-[13px] font-semibold leading-snug text-slate-100">
+                <h2 className="m-0 text-[13px] font-semibold leading-snug text-foreground">
                   {selected.label}
                 </h2>
-                <p className="m-0 text-[11px] leading-relaxed text-slate-400">
+                <p className="m-0 text-xs leading-relaxed text-muted-foreground">
                   {selected.authors.slice(0, 6).join(", ") || "Unknown authors"}
                   {selected.year ? ` · ${selected.year}` : ""}
                 </p>
                 {selected.venue && (
-                  <p className="m-0 text-[11px] leading-relaxed text-slate-400">
-                    {selected.venue}
-                  </p>
+                  <p className="m-0 text-xs leading-relaxed text-muted-foreground">{selected.venue}</p>
                 )}
 
-                <div className="flex flex-wrap gap-1.5 text-[10px] text-slate-400">
+                <div className="flex flex-wrap gap-1.5 text-[10px] text-muted-foreground">
                   <span>cites out: {selected.out_degree ?? "–"}</span>
                   <span>·</span>
                   <span>cited by: {selected.in_degree ?? "–"}</span>
@@ -307,28 +304,25 @@ export function GraphPage() {
                 </div>
 
                 {selected.type && (
-                  <p className="m-0 text-[11px] text-slate-400">Type: {selected.type}</p>
+                  <p className="m-0 text-xs text-muted-foreground">Type: {selected.type}</p>
                 )}
 
                 {selected.abstract ? (
-                  <p className="m-0 whitespace-pre-line text-[11px] leading-relaxed text-slate-300">
+                  <p className="m-0 whitespace-pre-line text-xs leading-relaxed text-foreground">
                     {selected.abstract}
                   </p>
                 ) : (
-                  <p className="m-0 text-[11px] italic text-slate-500">
+                  <p className="m-0 text-xs italic text-muted-foreground">
                     No abstract in the graph payload. Expand the record to fetch details.
                   </p>
                 )}
 
                 {selected.doi && (
-                  <p className="m-0 break-all text-[11px] text-slate-400">
-                    DOI: {selected.doi}
-                  </p>
+                  <p className="m-0 break-all text-xs text-muted-foreground">DOI: {selected.doi}</p>
                 )}
 
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   <Button
-                    type="button"
                     size="sm"
                     variant="ghost"
                     onClick={() => expand("references")}
@@ -338,7 +332,6 @@ export function GraphPage() {
                     Expand references
                   </Button>
                   <Button
-                    type="button"
                     size="sm"
                     variant="ghost"
                     onClick={() => expand("citations")}
@@ -351,39 +344,42 @@ export function GraphPage() {
 
                 <div className="flex flex-wrap gap-3 pt-1">
                   {selected.url && (
-                    <a
+                    <AnchorButton
+                      variant="link"
                       href={selected.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-[11px] text-sky-400 no-underline hover:text-sky-300"
+                      className="h-auto px-0 text-xs"
                     >
                       Source record
-                    </a>
+                    </AnchorButton>
                   )}
                   {selected.pdf_url && (
-                    <a
+                    <AnchorButton
+                      variant="link"
                       href={selected.pdf_url}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-[11px] text-sky-400 no-underline hover:text-sky-300"
+                      className="h-auto px-0 text-xs"
                     >
                       Open PDF
-                    </a>
+                    </AnchorButton>
                   )}
                   {selected.doi && (
-                    <a
+                    <AnchorButton
+                      variant="link"
                       href={`https://doi.org/${selected.doi}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-[11px] text-sky-400 no-underline hover:text-sky-300"
+                      className="h-auto px-0 text-xs"
                     >
                       doi.org
-                    </a>
+                    </AnchorButton>
                   )}
                 </div>
               </div>
             ) : (
-              <p className="m-0 text-[11px] text-slate-400">
+              <p className="m-0 text-xs text-muted-foreground">
                 Click a node in the graph to inspect it.
               </p>
             )}
@@ -392,7 +388,7 @@ export function GraphPage() {
       ) : (
         !loading &&
         !error && (
-          <p className="m-0 text-[13px] text-slate-400">
+          <p className="m-0 text-[13px] text-muted-foreground">
             Enter a DOI or provider id to build a network.
           </p>
         )
@@ -400,4 +396,3 @@ export function GraphPage() {
     </div>
   );
 }
-

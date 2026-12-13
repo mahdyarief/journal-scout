@@ -22,7 +22,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-COPY pyproject.toml README.md ./
+COPY pyproject.toml README.md LICENSE NOTICE ./
 COPY src ./src
 COPY --from=web-build /web/dist ./web/dist
 RUN pip install --no-cache-dir ".[server,web,pdf]"

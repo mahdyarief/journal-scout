@@ -24,6 +24,9 @@ import {
   Spinner,
   LINK_CLASS,
   Checkbox,
+  Input,
+  Modal,
+  Label,
 } from "../components/ui";
 
 const SEARCH_LIMIT = 20;
@@ -69,15 +72,12 @@ export function HistoryPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [action, setAction] = useState<{ kind: "split" | "delete"; row: SearchHistoryRow } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
-  const [importResult, setImportResult] = useState<{ count: number; format: string } | null>(
-    null,
-  );
-  const [replay, setReplay] = useState<{ id: string; query: string; papers: Paper[] } | null>(
-    null,
-  );
+  const [importResult, setImportResult] = useState<{ count: number; format: string } | null>(null);
+  const [replay, setReplay] = useState<{ id: string; query: string; papers: Paper[] } | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
   const importFileInput = useRef<HTMLInputElement | null>(null);
   const workspaceFileInput = useRef<HTMLInputElement | null>(null);
@@ -164,9 +164,7 @@ export function HistoryPage() {
         } satisfies SearchArchive,
         "merged-search.json",
       );
-      setNotice(
-        `Merged ${merged.input_count} papers into ${merged.merged_count} unique results`,
-      );
+      setNotice(`Merged ${merged.input_count} papers into ${merged.merged_count} unique results`);
     } catch (exc) {
       setError(exc instanceof Error ? exc.message : String(exc));
     } finally {
@@ -211,14 +209,7 @@ export function HistoryPage() {
     }
   }
 
-  async function splitRow(row: SearchHistoryRow) {
-    const raw = window.prompt(`Split "${row.query}" into chunks of how many results?`, "50");
-    if (raw === null) return;
-    const size = Number.parseInt(raw, 10);
-    if (!Number.isFinite(size) || size < 1) {
-      setError("Chunk size must be a whole number of at least 1.");
-      return;
-    }
+  async function splitRow(row: SearchHistoryRow, size: number) {
     setBusy(`split:${row.id}`);
     setNotice(null);
     setError(null);
@@ -250,9 +241,6 @@ export function HistoryPage() {
 
   async function deleteRow(row: SearchHistoryRow) {
     const label = row.query || row.id;
-    if (!window.confirm(`Delete the history entry "${label}"? This cannot be undone.`)) {
-      return;
-    }
     setBusy(`delete:${row.id}`);
     setNotice(null);
     setError(null);
@@ -353,17 +341,58 @@ export function HistoryPage() {
 
   return (
     <div className="w-full space-y-5">
+      {action && (
+        <Modal
+          aria-label={action.kind === "delete" ? "Delete search" : "Split search"}
+          onDismiss={() => setAction(null)}
+        >
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (action.kind === "delete") {
+                void deleteRow(action.row);
+              } else {
+                const size = Number(new FormData(event.currentTarget).get("size"));
+                if (!Number.isSafeInteger(size) || size < 1) return;
+                void splitRow(action.row, size);
+              }
+              setAction(null);
+            }}
+          >
+            <header>
+              <h2>{action.kind === "delete" ? "Delete search?" : "Split search"}</h2>
+              <p className="break-words">{action.row.query || action.row.id}</p>
+            </header>
+            {action.kind === "delete" ? (
+              <p>This permanently removes the search from history.</p>
+            ) : (
+              <Label className="flex-col items-start">
+                Results per search
+                <Input name="size" type="number" min={1} step={1} required defaultValue={50} />
+              </Label>
+            )}
+            <footer>
+              <Button variant="outline" onClick={() => setAction(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={busy !== null}
+                variant={action.kind === "delete" ? "danger" : "primary"}
+              >
+                {action.kind === "delete" ? "Delete search" : "Split search"}
+              </Button>
+            </footer>
+          </form>
+        </Modal>
+      )}
       <PageHeader
         title="Search history"
         description="Recent searches recorded by the server, newest first. Reload one to re-run it with the same query, sources and filters."
       />
 
       <div className="flex flex-wrap items-center gap-1.5">
-        <Button
-          variant="ghost"
-          onClick={() => fileInput.current?.click()}
-          disabled={busy !== null}
-        >
+        <Button variant="ghost" onClick={() => fileInput.current?.click()} disabled={busy !== null}>
           {busy === "import" ? (
             <>
               <Spinner size="xs" />
@@ -373,7 +402,7 @@ export function HistoryPage() {
             "Import archive"
           )}
         </Button>
-        <input
+        <Input
           ref={fileInput}
           type="file"
           accept="application/json,.json"
@@ -397,7 +426,7 @@ export function HistoryPage() {
             "Import file"
           )}
         </Button>
-        <input
+        <Input
           ref={importFileInput}
           type="file"
           accept=".ris,.bib,.bibtex,.enw,.csv,.txt,.ciw"
@@ -431,7 +460,7 @@ export function HistoryPage() {
             "Import workspace"
           )}
         </Button>
-        <input
+        <Input
           ref={workspaceFileInput}
           type="file"
           accept="application/json,.json"
@@ -441,10 +470,7 @@ export function HistoryPage() {
             if (file) void importWorkspace(file);
           }}
         />
-        <Button
-          onClick={mergeSelected}
-          disabled={busy !== null || selectedIds.size === 0}
-        >
+        <Button onClick={mergeSelected} disabled={busy !== null || selectedIds.size === 0}>
           {busy === "merge" ? (
             <>
               <Spinner size="xs" />
@@ -464,31 +490,32 @@ export function HistoryPage() {
       {notice && <Alert tone="ok">{notice}</Alert>}
 
       {importResult && (
-        <div className="flex flex-wrap items-center gap-2 text-[13px] text-slate-400">
+        <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
           <span>
             Imported {importResult.count} papers (format: {importResult.format})
           </span>
-          <Link to="/" className={LINK_CLASS}>
+          <Link to="/" className={LINK_CLASS} data-variant="link">
             Go to search
           </Link>
         </div>
       )}
 
       {replay && (
-        <div className="rounded-lg border border-slate-700 bg-slate-900/40 p-3">
+        <div className="card scout-card gap-1 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="m-0 text-[13px] text-slate-300">
+            <p className="m-0 text-[13px] text-foreground">
               Cached results for "{replay.query}" · {replay.papers.length} papers
             </p>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={() => setReplay(null)}
-              className="touch-target text-[11px] text-slate-400 hover:text-slate-100"
+              className="text-xs text-muted-foreground hover:text-foreground"
             >
               Close
-            </button>
+            </Button>
           </div>
-          <ul className="scroll-thin mt-2 max-h-56 space-y-1 overflow-auto pl-4 text-[11px] text-slate-400">
+          <ul className="scroll-thin mt-2 max-h-56 space-y-1 overflow-auto pl-4 text-xs text-muted-foreground">
             {replay.papers.slice(0, 50).map((paper, index) => (
               <li key={`${paper.doi ?? paper.title}-${index}`}>
                 {paper.title}
@@ -497,7 +524,7 @@ export function HistoryPage() {
             ))}
           </ul>
           {replay.papers.length > 50 && (
-            <p className="mt-1 text-[11px] text-slate-400">
+            <p className="mt-1 text-xs text-muted-foreground">
               Showing the first 50 of {replay.papers.length}.
             </p>
           )}
@@ -509,13 +536,11 @@ export function HistoryPage() {
       {error && <Alert>{error}</Alert>}
 
       {!error && !loading && !persistent && (
-        <Alert tone="warn">
-          History unavailable: persistent storage (Turso) is not configured.
-        </Alert>
+        <Alert tone="warn">History unavailable: persistent storage (Turso) is not configured.</Alert>
       )}
 
       {!error && !loading && persistent && rows.length === 0 && (
-        <p className="m-0 text-[13px] text-slate-400">No searches recorded yet.</p>
+        <p className="m-0 text-[13px] text-muted-foreground">No searches recorded yet.</p>
       )}
 
       {rows.length > 0 && (
@@ -526,22 +551,22 @@ export function HistoryPage() {
               <Card
                 key={row.id}
                 className={`history-row flex flex-col gap-1.5 p-2.5 ${
-                  selectedIds.has(row.id) ? "border-sky-500/60 bg-sky-500/[0.07]" : ""
+                  selectedIds.has(row.id) ? "border-primary/60 bg-primary/[0.07]" : ""
                 }`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-1.5">
                   <div className="flex min-w-0 items-start gap-1.5">
                     <Checkbox
                       checked={selectedIds.has(row.id)}
-                      onCheckedChange={() => toggleRow(row.id)}
+                      onChange={() => toggleRow(row.id)}
                       aria-label={`Select search ${row.query || row.id}`}
                       className="mt-0.5 shrink-0"
                     />
                     <div className="min-w-0">
-                      <p className="m-0 break-words text-[13px] font-medium text-slate-100">
+                      <p className="m-0 break-words text-[13px] font-medium text-foreground">
                         {row.query || "(empty query)"}
                       </p>
-                      <p className="m-0 text-[11px] text-slate-400">
+                      <p className="m-0 text-xs text-muted-foreground">
                         {formatTimestamp(row.created_at)}
                         {row.author ? ` · ${row.author}` : ""}
                       </p>
@@ -569,7 +594,7 @@ export function HistoryPage() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => splitRow(row)}
+                      onClick={() => setAction({ kind: "split", row })}
                       disabled={busy !== null}
                     >
                       {busy === `split:${row.id}` ? (
@@ -622,7 +647,7 @@ export function HistoryPage() {
                     <Button
                       variant="danger"
                       size="sm"
-                      onClick={() => deleteRow(row)}
+                      onClick={() => setAction({ kind: "delete", row })}
                       disabled={busy !== null}
                     >
                       {busy === `delete:${row.id}` ? (
@@ -637,14 +662,10 @@ export function HistoryPage() {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
-                  <Chip className="tabular-nums text-slate-200">
-                    {row.result_count} results
-                  </Chip>
+                <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                  <Chip className="tabular-nums text-foreground">{row.result_count} results</Chip>
                   {typeof row.size_bytes === "number" && row.size_bytes > 0 && (
-                    <Chip className="tabular-nums">
-                      {(row.size_bytes / 1024).toFixed(1)} KB
-                    </Chip>
+                    <Chip className="tabular-nums">{(row.size_bytes / 1024).toFixed(1)} KB</Chip>
                   )}
                   {typeof row.age_seconds === "number" && (
                     <Chip className="tabular-nums">{formatAge(row.age_seconds)}</Chip>

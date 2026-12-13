@@ -1,33 +1,56 @@
 @import "tailwindcss";
-
-/*
- * Compact product UI: one accent (sky), cool neutral base, no decorative gradients.
- * Every custom hex lives here as a token; components reference the generated
- * Tailwind utilities (bg-canvas, border-line, text-accent, ...) instead of
- * repeating raw values. Canvas-rendered colors are read back at runtime with
- * the CSS variables below.
- */
-@theme {
-  --color-canvas: #080c13;
-  --color-rail: #060a10;
-  --color-surface: #0a0f18;
-  --color-surface-alt: #0a1018;
-  --color-line-hover: #334155;
-  --color-accent: #38bdf8;
-  --color-ink: #e2e8f0;
-  --color-scrollbar: #263244;
-  --color-graph-seed: #38bdf8;
-  --color-graph-citation: #fbbf24;
-  --color-graph-reference: #a78bfa;
-  --color-graph-cocited: #34d399;
-  --color-edge-cites: #475569;
-  --color-edge-coupled: #fbbf24;
-  --color-edge-cocited: #a78bfa;
-  --color-node-stroke: #0b1120;
-}
+@import "basecoat-css";
+@import "@fontsource-variable/inter";
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
+  --background: #fff;
+  --foreground: #12213d;
+  --card-foreground: var(--foreground);
+  --primary: #2256d8;
+  --primary-foreground: #fff;
+  --muted: #f3f6fb;
+  --muted-foreground: #54647d;
+  --secondary: #ebf1ff;
+  --secondary-foreground: #1844b5;
+  --accent: var(--secondary);
+  --accent-foreground: var(--secondary-foreground);
+  --border: #dce3ed;
+  --input: #bcc9dc;
+  --ring: var(--primary);
+}
+
+@theme static {
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --color-canvas: var(--muted);
+  --color-rail: #102344;
+  --color-surface-alt: var(--muted);
+  --color-line-hover: #97abc7;
+  --color-ink: #12213d;
+  --color-scrollbar: #bbcbe5;
+  --color-graph-seed: #2256d8;
+  --color-graph-citation: #0c9883;
+  --color-graph-reference: #8155cf;
+  --color-graph-cocited: #d98424;
+  --color-edge-cites: #92aacc;
+  --color-edge-coupled: #bd7918;
+  --color-edge-cocited: #9770c5;
+  --color-node-stroke: #fff;
+}
+
+@layer components {
+  .label.flex-col {
+    @apply items-start;
+  }
+
+  /* Scout cards own their padding, including around forms and tables. */
+  .card.scout-card > :where(div, section, header, footer) {
+    padding-inline: 0;
+  }
+
+  .btn:has(> input:checked) {
+    @apply bg-secondary text-secondary-foreground border-primary;
+  }
 }
 
 html,
@@ -45,19 +68,19 @@ body {
   margin: 0;
   background: var(--color-canvas);
   color: var(--color-ink);
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  font-size: 13px;
+  font-family: var(--font-sans);
+  font-size: 14px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--color-accent) 28%, transparent);
+  background: color-mix(in srgb, var(--primary) 28%, transparent);
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
@@ -102,29 +125,13 @@ body {
   background: transparent;
 }
 
-/* Indeterminate progress ring. The adjacent label carries the state, so the
-   ring is decorative and reduced-motion users get a static ring instead. */
-.spinner {
-  animation: spinner-rotate 700ms linear infinite;
-}
-
-@keyframes spinner-rotate {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-/* Targeted, not a blanket 0.01ms kill: state changes (spinner, row hover) stay
-   perceivable, only the motion itself is removed. */
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
 
-  .spinner {
+  .animate-spin {
     animation: none !important;
-    border-top-color: currentColor;
-    opacity: 0.6;
   }
 
   .history-row {

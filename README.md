@@ -333,6 +333,13 @@ port `8080`. Configure `JOSC_MCP_TOKEN` to enforce bearer-token authentication
 on `/mcp`; the UI and `/healthz` stay public. The stdio transport remains the
 default when running from source.
 
+Docker is an MCP/web deployment only: the Linux library ingest path needs
+Poppler, `prlimit`, `bwrap`, and user namespaces, so do not run PDF ingest
+inside the image unless you add those tools and allow unprivileged namespaces.
+The old `paper` cache under `~/.cache/paper-lib` is a legacy fallback; the
+managed library lives under `~/.local/share/journal-scout/library` and is
+selected explicitly (see below).
+
 ```bash
 docker build -t journal-scout .
 TOKEN="$(openssl rand -hex 32)"; echo "MCP token: $TOKEN"
@@ -427,6 +434,38 @@ and import), and `/docs`. `/pdf` takes one or more DOIs or arXiv ids, one per
 line, and downloads each PDF through `/api/pdf`, with a Sci-Net override and
 optional auto-save; `/pdf?doi=<doi>` prefills the form.
 
+## Local library (Linux)
+
+The local library stores PDFs, extracted text, and search indexes in one
+private directory (`~/.local/share/journal-scout/library` by default). It is
+not part of the Docker image. Operations, recovery, and scan commands are in
+[`docs/journal-scout/10-library-operations.md`](docs/journal-scout/10-library-operations.md);
+the end-to-end research workflow is in
+[`docs/journal-scout/11-research-workflow.md`](docs/journal-scout/11-research-workflow.md).
+
+```bash
+uv sync --locked --extra web --extra library --extra pdf
+.venv/bin/josc-library init  # new library only
+(cd web && npm ci && npm run build)
+JOSC_WEB_LIBRARY_ROOT="$HOME/.local/share/journal-scout/library" .venv/bin/josc-web
+```
+PDF ingest extracts text with Poppler (`pdfinfo`/`pdftotext`) run through
+`prlimit` and `bwrap --unshare-all`, so the host needs Poppler, bubblewrap,
+`prlimit` (util-linux), and permission for unprivileged Linux user namespaces.
+Without those, ingest fails closed instead of extracting unsandboxed.
+
+Semantic indexes are optional. For E5 embeddings provide a matching model in
+`~/.local/share/paper-lib/models/e5-small` or set `PAPER_LIB_MODEL_DIR`; the
+`library` extra pins `scikit-learn`, `onnxruntime`, and `tokenizers` only for
+Python 3.11+. Python 3.10 supports the core library and BM25. Run
+`.venv/bin/paper-index fetch` to download and verify the pinned E5 model.
+
+The legacy `paper` CLI can still read an old cache at `~/.cache/paper-lib`,
+but its GitHub PDF fallback is **off by default**: pass `--github` to `paper get`
+or `paper url`, or set `PAPER_LIB_GITHUB_FALLBACK=1`, only if you intend to contact
+`mahdyarief/paper-lib` on GitHub. Downloads send the PDF filename and may use
+`GITHUB_TOKEN` or credentials from `gh`. Local managed PDFs need no opt-in.
+
 ## Objectives
 
 - **Search** 8 scholarly databases from one MCP server, plus OpenCitations for
@@ -452,4 +491,7 @@ Tests never call real `curl`; `tests/conftest.py` disables it.
 
 ## License
 
-MIT. See `LICENSE`.
+Journal-scout uses the [MIT License](LICENSE). The rights holder authorized
+distribution under MIT of the code and tests adapted from paper-lib for
+journal-scout. This permission excludes the upstream repository and private
+collection data. See [NOTICE](NOTICE) for attribution and scope.
