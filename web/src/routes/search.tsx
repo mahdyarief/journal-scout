@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { PaperDrawer } from "../components/PaperDrawer";
 import { SearchForm } from "../components/search/SearchForm";
 import { SearchResults } from "../components/search/SearchResults";
@@ -10,22 +11,35 @@ export function SearchPage() {
 
   return (
     <div className="w-full space-y-5">
-      <PageHeader
-        title="Literature search"
-        description="One query fans out across Scopus, arXiv, OpenAlex, Crossref, PubMed, Garuda, Consensus and Exa, then duplicate records are merged DOI-first into a single result set."
-      />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <PageHeader title="Literature search" />
+        <Link to="/history" className="btn text-primary" data-variant="ghost">
+          Search history
+        </Link>
+      </div>
 
       <SearchForm controller={controller} />
 
       {error && <Alert>{error}</Alert>}
 
-      {loading && (
-        <LoadingLine>Searching across providers, then merging duplicates…</LoadingLine>
+      {loading && <LoadingLine>Searching across providers, then merging duplicates…</LoadingLine>}
+
+      {data && (
+        <div
+          className={
+            drawerPaper ? "grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_396px]" : undefined
+          }
+        >
+          <SearchResults controller={controller} />
+          {drawerPaper && (
+            <PaperDrawer
+              key={data.results.indexOf(drawerPaper)}
+              paper={drawerPaper}
+              onClose={() => setDrawerPaper(null)}
+            />
+          )}
+        </div>
       )}
-
-      {data && <SearchResults controller={controller} />}
-
-      <PaperDrawer paper={drawerPaper} onClose={() => setDrawerPaper(null)} />
     </div>
   );
 }

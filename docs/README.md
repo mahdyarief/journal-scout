@@ -22,6 +22,8 @@ dokumentasi kondisi serta rencana pengembangan journal-scout sendiri
 - Mau tahu **apa yang belum ada dan layak ditambahkan** → `journal-scout/03-gap-analysis.md`.
 - Mau tahu **urutan pengerjaan** → `journal-scout/04-roadmap.md`.
 
+- Untuk penggabungan paper-lib, baca [keputusan arsitektur](journal-scout/06-paper-lib.md) dan [rencana migrasi](journal-scout/plans/paper-lib-migration.md).
+
 ## Prinsip dokumen
 
 1. **Satu topik satu file.** Jangan gabungkan domain berbeda dalam satu file.
@@ -33,9 +35,9 @@ dokumentasi kondisi serta rencana pengembangan journal-scout sendiri
 
 ## Metadata sumber
 
-- PoP8: `C:\Users\Lenovo\Downloads\PoP8Setup.exe`, versi **8.19.5300.9483**.
+- PoP8: `PoP8Setup.exe`, versi **8.19.5300.9483**.
   Metode: PE resource parsing (`RT_MENU`, `RT_STRING`, `RT_DIALOG`) dan string
   mining dari `pop8win.exe` (PE yang di-carve dari arsip `tzf3`).
-- Zotero: `C:\Users\Lenovo\Downloads\Zotero-10.0.6_x64_setup.exe`, Gecko ESR
+- Zotero: `Zotero-10.0.6_x64_setup.exe`, Gecko ESR
   140. Metode: ekstraksi `app/omni.ja` (zip 47 MB) berisi 7519 file, termasuk
   748 translator JS dan `chrome/content/zotero/xpcom/`.

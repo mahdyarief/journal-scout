@@ -1,21 +1,22 @@
 /*
  * App shell: collapsible left rail on desktop, off-canvas drawer below md.
- * One accent (sky), one radius scale, no decorative gradients.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
-import { useDialogFocus } from "../lib/useDialogFocus";
-import { cn } from "./ui";
+import { cn, Button, Modal } from "./ui";
 import {
   GraphIcon,
   HistoryIcon,
+  ImportsIcon,
   LandscapeIcon,
+  LibraryIcon,
   MetricsIcon,
   PanelToggleIcon,
   PdfIcon,
   SearchIcon,
   DocsIcon,
 } from "./icons";
+import { useLibraryCapabilities } from "./library/useLibraryCapabilities";
 
 const NAV = [
   { to: "/", label: "Search", Icon: SearchIcon },
@@ -27,20 +28,58 @@ const NAV = [
   { to: "/docs", label: "Docs", Icon: DocsIcon },
 ] as const;
 
+const LIBRARY_NAV = [
+  { to: "/library", label: "My Library", Icon: LibraryIcon },
+  { to: "/library/imports", label: "Imports", Icon: ImportsIcon },
+] as const;
+
 const COLLAPSE_KEY = "josc.sidebar.collapsed";
 
 const NAV_ITEM_CLASS =
-  "flex h-9 shrink-0 items-center gap-2.5 rounded-md text-[13px] no-underline transition-colors";
+  "btn flex h-11 justify-start shrink-0 items-center gap-3 rounded-lg text-sm no-underline transition-colors";
 
-const NAV_ACTIVE =
-  "bg-slate-800/80 text-slate-50 shadow-[inset_2px_0_0_0_var(--color-accent)]";
-const NAV_IDLE = "text-slate-400 hover:bg-slate-800/40 hover:text-slate-100";
+const NAV_ACTIVE = "bg-primary text-white font-semibold hover:bg-primary hover:text-white";
+const NAV_IDLE = "text-slate-300 hover:bg-white/10 hover:text-slate-100";
 
 function BrandMark() {
   return (
-    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-sky-400 text-[11px] font-bold tracking-tight text-slate-950">
-      JS
+    <span className="flex h-9 w-9 shrink-0 items-center justify-center gap-0.5 rounded-lg bg-primary text-white">
+      <span className="mt-1 h-4 w-1 rounded-sm bg-current" />
+      <span className="h-4 w-1 rounded-sm bg-current" />
+      <span className="mb-1 h-4 w-1 rounded-sm bg-current" />
     </span>
+  );
+}
+
+type NavIcon = (props: { className?: string }) => React.ReactNode;
+
+function NavLink({
+  to,
+  label,
+  Icon,
+  collapsed,
+  onNavigate,
+}: {
+  to: string;
+  label: string;
+  Icon: NavIcon;
+  collapsed: boolean;
+  onNavigate?: () => void;
+}) {
+  return (
+    <Link
+      data-variant="ghost"
+      to={to as never}
+      onClick={onNavigate}
+      title={collapsed ? label : undefined}
+      aria-label={collapsed ? label : undefined}
+      activeProps={{ className: NAV_ACTIVE }}
+      inactiveProps={{ className: NAV_IDLE }}
+      className={cn(NAV_ITEM_CLASS, collapsed ? "justify-center px-0" : "px-2.5")}
+    >
+      <Icon className="h-4 w-4 shrink-0" />
+      {!collapsed && <span className="truncate">{label}</span>}
+    </Link>
   );
 }
 
@@ -48,16 +87,18 @@ function SidebarBody({
   collapsed,
   onNavigate,
   onToggle,
+  libraryEnabled,
 }: {
   collapsed: boolean;
   onNavigate?: () => void;
   onToggle?: () => void;
+  libraryEnabled: boolean;
 }) {
   return (
     <>
       <div
         className={cn(
-          "flex h-14 shrink-0 items-center gap-2.5 border-b border-slate-800",
+          "flex h-20 shrink-0 items-center gap-2.5 border-b border-slate-800",
           collapsed ? "justify-center px-0" : "px-3",
         )}
       >
@@ -70,35 +111,31 @@ function SidebarBody({
         >
           <BrandMark />
           {!collapsed && (
-            <span className="truncate text-[13px] font-semibold tracking-tight text-slate-50">
+            <span className="truncate text-lg font-semibold tracking-tight text-white">
               Journal Scout
             </span>
           )}
         </Link>
       </div>
 
+      {!collapsed && (
+        <span className="px-6 pt-6 text-xs font-semibold tracking-wider text-slate-300">WORKSPACE</span>
+      )}
       <nav
         aria-label="Main"
         className={cn(
-          "scroll-thin flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto py-3",
-          collapsed ? "px-2" : "px-2",
+          "scroll-thin flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto py-4",
+          collapsed ? "px-2" : "px-3",
         )}
       >
-        {NAV.map(({ to, label, Icon }) => (
-          <Link
-            key={to}
-            to={to}
-            onClick={onNavigate}
-            title={collapsed ? label : undefined}
-            aria-label={collapsed ? label : undefined}
-            activeProps={{ className: NAV_ACTIVE }}
-            inactiveProps={{ className: NAV_IDLE }}
-            className={cn(NAV_ITEM_CLASS, collapsed ? "justify-center px-0" : "px-2.5")}
-          >
-            <Icon className="h-4 w-4 shrink-0" />
-            {!collapsed && <span className="truncate">{label}</span>}
-          </Link>
+        {NAV.map((item) => (
+          <NavLink key={item.to} {...item} collapsed={collapsed} onNavigate={onNavigate} />
         ))}
+        {/* Private items appear only after capabilities confirm the feature is on. */}
+        {libraryEnabled &&
+          LIBRARY_NAV.map((item) => (
+            <NavLink key={item.to} {...item} collapsed={collapsed} onNavigate={onNavigate} />
+          ))}
       </nav>
 
       {onToggle && (
@@ -108,20 +145,21 @@ function SidebarBody({
             collapsed ? "justify-center px-0" : "justify-end px-2.5",
           )}
         >
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={onToggle}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             aria-expanded={!collapsed}
             title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             className={cn(
-              "touch-target flex h-8 items-center justify-center gap-2 rounded-md text-[11px] text-slate-400 transition-colors hover:bg-slate-800/60 hover:text-slate-100",
+              "h-8 gap-2 text-xs text-slate-300 hover:bg-white/10 hover:text-white aria-expanded:bg-transparent aria-expanded:text-slate-300",
               collapsed ? "w-8" : "px-2",
             )}
           >
             <PanelToggleIcon className="h-4 w-4 shrink-0" />
             {!collapsed && <span>Collapse</span>}
-          </button>
+          </Button>
         </div>
       )}
     </>
@@ -129,20 +167,17 @@ function SidebarBody({
 }
 
 export function AppShell() {
-  // Collapsed by default: only an explicit "0" (the user expanded it before)
-  // keeps the rail open, so a fresh session starts with maximum content width.
   const [collapsed, setCollapsed] = useState(() => {
     try {
-      return localStorage.getItem(COLLAPSE_KEY) !== "0";
+      return localStorage.getItem(COLLAPSE_KEY) === "1";
     } catch {
-      return true;
+      return false;
     }
   });
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const mobileNavRef = useRef<HTMLDivElement | null>(null);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-
-  useDialogFocus(drawerOpen, mobileNavRef, () => setDrawerOpen(false));
+  const { state: capabilities } = useLibraryCapabilities();
+  const libraryEnabled = capabilities.phase === "ready" && capabilities.capabilities.enabled;
 
   useEffect(() => {
     try {
@@ -157,13 +192,13 @@ export function AppShell() {
   }, [pathname]);
 
   useEffect(() => {
-    if (!drawerOpen) return;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previous;
+    const desktop = window.matchMedia("(min-width: 48rem)");
+    const closeOnDesktop = () => {
+      if (desktop.matches) setDrawerOpen(false);
     };
-  }, [drawerOpen]);
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, []);
 
   return (
     <div className="flex min-h-dvh bg-canvas">
@@ -171,27 +206,32 @@ export function AppShell() {
         aria-label="Primary"
         className={cn(
           "sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-slate-800 bg-rail md:flex",
-          collapsed ? "w-16" : "w-[232px]",
+          collapsed ? "w-16" : "w-[212px]",
         )}
       >
-        <SidebarBody collapsed={collapsed} onToggle={() => setCollapsed((v) => !v)} />
+        <SidebarBody
+          collapsed={collapsed}
+          libraryEnabled={libraryEnabled}
+          onToggle={() => setCollapsed((v) => !v)}
+        />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-slate-800 bg-canvas/95 px-4 backdrop-blur-sm md:hidden">
-          <button
-            type="button"
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-canvas/95 px-4 backdrop-blur-sm md:hidden">
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={() => setDrawerOpen(true)}
             aria-label="Open navigation"
             aria-controls="mobile-nav"
             aria-expanded={drawerOpen}
-            className="touch-target flex h-8 w-8 items-center justify-center rounded-md text-slate-300 transition-colors hover:bg-slate-800/60 hover:text-slate-100"
+            className="flex h-8 w-8 items-center justify-center rounded-md text-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             <PanelToggleIcon className="h-5 w-5" />
-          </button>
+          </Button>
           <Link to="/" search={{}} className="flex items-center gap-2 no-underline">
             <BrandMark />
-            <span className="text-[13px] font-semibold tracking-tight text-slate-50">
+            <span className="text-[13px] font-semibold tracking-tight text-foreground">
               Journal Scout
             </span>
           </Link>
@@ -201,43 +241,38 @@ export function AppShell() {
           <Outlet />
         </main>
 
-        <footer className="border-t border-slate-800">
-          <div className="mx-auto w-full max-w-[1440px] px-4 py-4 text-[11px] text-slate-400 sm:px-6 lg:px-8">
-            Powered by journal-scout. Scopus, OpenAlex, Crossref, arXiv,
-            PubMed, Consensus.
+        <footer className="border-t border-border">
+          <div className="mx-auto w-full max-w-[1440px] px-4 py-4 text-xs text-muted-foreground sm:px-6 lg:px-8">
+            Powered by journal-scout. Scopus, OpenAlex, Crossref, arXiv, PubMed, Consensus.
           </div>
         </footer>
       </div>
 
-      <div
-        className={cn(
-          "fixed inset-0 z-40 md:hidden",
-          drawerOpen ? "pointer-events-auto" : "pointer-events-none",
-        )}
-        aria-hidden={!drawerOpen}
-      >
-        <div
-          onClick={() => setDrawerOpen(false)}
-          className={cn(
-            "absolute inset-0 bg-black/60 transition-opacity duration-150",
-            drawerOpen ? "opacity-100" : "opacity-0",
-          )}
-        />
-        <div
-          ref={mobileNavRef}
+      {drawerOpen && (
+        <Modal
           id="mobile-nav"
-          role="dialog"
-          aria-modal="true"
+          side="left"
           aria-label="Navigation"
-          inert={!drawerOpen}
-          className={cn(
-            "absolute inset-y-0 left-0 flex w-[248px] flex-col border-r border-slate-800 bg-rail transition-transform duration-200",
-            drawerOpen ? "translate-x-0" : "-translate-x-full",
-          )}
+          onDismiss={() => setDrawerOpen(false)}
         >
-          <SidebarBody collapsed={false} onNavigate={() => setDrawerOpen(false)} />
-        </div>
-      </div>
+          <div className="flex w-[248px] flex-col gap-0 bg-rail">
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Close navigation"
+              className="absolute right-1 top-1 text-white hover:bg-white/10 hover:text-white"
+              onClick={() => setDrawerOpen(false)}
+            >
+              <PanelToggleIcon className="size-4" />
+            </Button>
+            <SidebarBody
+              collapsed={false}
+              libraryEnabled={libraryEnabled}
+              onNavigate={() => setDrawerOpen(false)}
+            />
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

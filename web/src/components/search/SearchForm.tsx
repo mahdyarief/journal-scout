@@ -2,30 +2,9 @@ import { Link } from "@tanstack/react-router";
 import { ChevronDownIcon, SlidersIcon } from "../icons";
 import type { SearchCondition, SearchField } from "../../lib/types";
 import type { SearchController } from "../../hooks/useSearchController";
-import {
-  Button,
-  Card,
-  Chip,
-  Input,
-  Select,
-  Spinner,
-  LINK_CLASS,
-  cn,
-  Checkbox,
-  ToggleGroup,
-  ToggleGroupItem,
-} from "../ui";
+import { Button, Card, Chip, Input, Select, Spinner, LINK_CLASS, cn, Checkbox, Label } from "../ui";
 
-const PROVIDERS = [
-  "scopus",
-  "arxiv",
-  "openalex",
-  "crossref",
-  "pubmed",
-  "garuda",
-  "consensus",
-  "exa",
-];
+const PROVIDERS = ["scopus", "arxiv", "openalex", "crossref", "pubmed", "garuda", "consensus", "exa"];
 
 export function SearchForm({ controller }: { controller: SearchController }) {
   const {
@@ -72,18 +51,18 @@ export function SearchForm({ controller }: { controller: SearchController }) {
   } = controller;
 
   return (
-      <Card className="space-y-2 p-2.5">
-        <form onSubmit={submit} className="space-y-2">
+    <Card className="space-y-3 p-4">
+      <form onSubmit={submit} className="space-y-4">
         <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
           <Input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="e.g. graph neural networks for citation recommendation"
             aria-label="Search query"
-            className="min-w-0 flex-1"
+            className="h-12 min-w-0 bg-muted text-base sm:flex-1"
           />
           <div className="flex items-center gap-2">
-            <label className="flex shrink-0 items-center gap-1.5 text-[11px] text-slate-400">
+            <Label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
               per source
               <Input
                 type="number"
@@ -94,8 +73,8 @@ export function SearchForm({ controller }: { controller: SearchController }) {
                 controlSize="sm"
                 className="w-16"
               />
-            </label>
-            <Button type="submit" disabled={loading} className="flex-1 sm:flex-none">
+            </Label>
+            <Button type="submit" disabled={loading} className="h-12 flex-1 px-8 sm:flex-none">
               {loading ? (
                 <>
                   <Spinner size="xs" />
@@ -108,20 +87,19 @@ export function SearchForm({ controller }: { controller: SearchController }) {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-800 pt-2 text-[11px] text-slate-400">
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-2 text-xs text-muted-foreground">
           <span className="font-medium uppercase tracking-wide">Sort</span>
           <Select
             value={sort}
-            onChange={(event) =>
-              setSort(event.target.value as "relevance" | "citations" | "year" | "title")
-            }
+            onValueChange={(next) => setSort(next as "relevance" | "citations" | "year" | "title")}
             aria-label="Sort results"
-          >
-            <option value="relevance">Relevance</option>
-            <option value="citations">Citations</option>
-            <option value="year">Year</option>
-            <option value="title">Title</option>
-          </Select>
+            options={[
+              ["relevance", "Relevance"],
+              ["citations", "Citations"],
+              ["year", "Year"],
+              ["title", "Title"],
+            ]}
+          />
           <Button
             variant="ghost"
             onClick={() => setOrder((current) => (current === "asc" ? "desc" : "asc"))}
@@ -139,31 +117,25 @@ export function SearchForm({ controller }: { controller: SearchController }) {
             <SlidersIcon className="h-3.5 w-3.5 shrink-0" />
             Filters
             {activeFilterCount > 0 && (
-              <span className="rounded bg-sky-400 px-1 text-[10px] font-semibold leading-4 text-slate-950">
+              <Chip className="bg-primary px-1 text-[10px] font-semibold leading-4 text-primary-foreground">
                 {activeFilterCount}
-              </span>
+              </Chip>
             )}
             <ChevronDownIcon
-              className={cn(
-                "h-3.5 w-3.5 shrink-0 transition-transform",
-                advancedOpen && "rotate-180",
-              )}
+              className={cn("h-3.5 w-3.5 shrink-0 transition-transform", advancedOpen && "rotate-180")}
             />
           </Button>
 
           <span className="flex-1" />
-          <Link to="/history" className={LINK_CLASS}>
+          <Link to="/history" className={LINK_CLASS} data-variant="link">
             Import file
           </Link>
         </div>
 
         {advancedOpen && (
-          <div
-            id="search-advanced"
-            className="space-y-2.5 border-t border-slate-800 pt-2"
-          >
+          <div id="search-advanced" className="space-y-2.5 border-t border-border pt-2">
             <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
-              <label className="flex flex-col gap-1 text-[11px] text-slate-400">
+              <Label className="flex flex-col gap-1 text-xs text-muted-foreground">
                 Year from
                 <Input
                   type="number"
@@ -174,8 +146,8 @@ export function SearchForm({ controller }: { controller: SearchController }) {
                   placeholder="any"
                   controlSize="sm"
                 />
-              </label>
-              <label className="flex flex-col gap-1 text-[11px] text-slate-400">
+              </Label>
+              <Label className="flex flex-col gap-1 text-xs text-muted-foreground">
                 Year to
                 <Input
                   type="number"
@@ -186,8 +158,8 @@ export function SearchForm({ controller }: { controller: SearchController }) {
                   placeholder="any"
                   controlSize="sm"
                 />
-              </label>
-              <label className="flex flex-col gap-1 text-[11px] text-slate-400">
+              </Label>
+              <Label className="flex flex-col gap-1 text-xs text-muted-foreground">
                 Offset
                 <Input
                   type="number"
@@ -197,19 +169,19 @@ export function SearchForm({ controller }: { controller: SearchController }) {
                   placeholder="0"
                   controlSize="sm"
                 />
-              </label>
-              <label className="flex h-8 items-center gap-1.5 self-end text-[11px] text-slate-300">
+              </Label>
+              <Label className="flex h-8 items-center gap-1.5 self-end text-xs text-foreground">
                 <Checkbox
                   checked={techOnly}
-                  onCheckedChange={(value) => setTechOnly(value === true)}
+                  onChange={({ target: { checked } }) => setTechOnly(checked)}
                   aria-label="tech only"
                 />
                 tech only
-              </label>
+              </Label>
             </div>
 
             <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
-              <label className="flex flex-col gap-1 text-[11px] text-slate-400">
+              <Label className="flex flex-col gap-1 text-xs text-muted-foreground">
                 Author
                 <Input
                   value={author}
@@ -217,8 +189,8 @@ export function SearchForm({ controller }: { controller: SearchController }) {
                   placeholder="any"
                   controlSize="sm"
                 />
-              </label>
-              <label className="flex flex-col gap-1 text-[11px] text-slate-400">
+              </Label>
+              <Label className="flex flex-col gap-1 text-xs text-muted-foreground">
                 Venue
                 <Input
                   value={venue}
@@ -226,8 +198,8 @@ export function SearchForm({ controller }: { controller: SearchController }) {
                   placeholder="any"
                   controlSize="sm"
                 />
-              </label>
-              <label className="flex flex-col gap-1 text-[11px] text-slate-400">
+              </Label>
+              <Label className="flex flex-col gap-1 text-xs text-muted-foreground">
                 Affiliation
                 <Input
                   value={affiliation}
@@ -235,8 +207,8 @@ export function SearchForm({ controller }: { controller: SearchController }) {
                   placeholder="any"
                   controlSize="sm"
                 />
-              </label>
-              <label className="flex flex-col gap-1 text-[11px] text-slate-400">
+              </Label>
+              <Label className="flex flex-col gap-1 text-xs text-muted-foreground">
                 ISSN
                 <Input
                   value={issn}
@@ -244,8 +216,8 @@ export function SearchForm({ controller }: { controller: SearchController }) {
                   placeholder="any"
                   controlSize="sm"
                 />
-              </label>
-              <label className="flex flex-col gap-1 text-[11px] text-slate-400">
+              </Label>
+              <Label className="flex flex-col gap-1 text-xs text-muted-foreground">
                 ORCID
                 <Input
                   value={orcid}
@@ -253,8 +225,8 @@ export function SearchForm({ controller }: { controller: SearchController }) {
                   placeholder="any"
                   controlSize="sm"
                 />
-              </label>
-              <label className="flex flex-col gap-1 text-[11px] text-slate-400">
+              </Label>
+              <Label className="flex flex-col gap-1 text-xs text-muted-foreground">
                 DOI
                 <Input
                   value={doi}
@@ -262,44 +234,44 @@ export function SearchForm({ controller }: { controller: SearchController }) {
                   placeholder="any"
                   controlSize="sm"
                 />
-              </label>
+              </Label>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
               <span className="mr-1 font-medium uppercase tracking-wide">Sources</span>
-              <ToggleGroup
-                type="multiple"
-                value={selectedSources}
-                onValueChange={(values) => setSelectedSources(values)}
-                className="flex-wrap gap-1"
-              >
+              <div role="group" aria-label="Sources" className="flex flex-wrap gap-1">
                 {PROVIDERS.map((provider) => (
-                  <ToggleGroupItem
-                    key={provider}
-                    value={provider}
-                    className="border border-slate-500 bg-slate-800/40 px-2 py-0.5 text-slate-300 data-[state=on]:border-sky-400/60 data-[state=on]:bg-sky-400/15 data-[state=on]:text-sky-200"
-                  >
+                  <Label key={provider} className="btn" data-size="sm" data-variant="outline">
+                    <Checkbox
+                      checked={selectedSources.includes(provider)}
+                      onChange={(event) =>
+                        setSelectedSources(
+                          event.target.checked
+                            ? [...selectedSources, provider]
+                            : selectedSources.filter((source) => source !== provider),
+                        )
+                      }
+                    />
                     {provider}
-                  </ToggleGroupItem>
+                  </Label>
                 ))}
-              </ToggleGroup>
+              </div>
               {selectedSources.length > 0 && (
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  size="sm"
                   onClick={() => setSelectedSources([])}
-                  className="touch-target px-1 text-[11px] text-sky-400 underline-offset-2 hover:underline"
+                  className="px-1 text-xs text-primary underline-offset-2 hover:underline"
                 >
                   all providers
-                </button>
+                </Button>
               )}
             </div>
 
-            <div className="space-y-1.5 border-t border-slate-800 pt-2">
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
-                <span className="font-medium uppercase tracking-wide">
-                  Field filters
-                </span>
-                <span className="text-slate-500">
+            <div className="space-y-1.5 border-t border-border pt-2">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                <span className="font-medium uppercase tracking-wide">Field filters</span>
+                <span className="text-muted-foreground">
                   compiled per provider; unsupported fields degrade to free text
                 </span>
                 <Button variant="ghost" size="sm" onClick={addCondition}>
@@ -307,76 +279,74 @@ export function SearchForm({ controller }: { controller: SearchController }) {
                 </Button>
               </div>
               {conditions.length === 0 ? (
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-muted-foreground">
                   Optional. Add a field-scoped clause such as{" "}
-                  <span className="text-slate-300">title contains "data quality"</span>{" "}
-                  to search titles only where the provider supports it.
+                  <span className="text-foreground">title contains "data quality"</span> to search titles
+                  only where the provider supports it.
                 </p>
               ) : (
                 conditions.map((condition, index) => (
-                  <div
-                    key={index}
-                    className="flex flex-wrap items-center gap-1.5"
-                  >
+                  <div key={index} className="flex flex-wrap items-center gap-1.5">
                     {index > 0 ? (
                       <Select
                         value={condition.operator}
-                        onChange={(event) =>
+                        onValueChange={(next) =>
                           updateCondition(index, {
-                            operator: event.target.value as SearchCondition["operator"],
+                            operator: next as SearchCondition["operator"],
                           })
                         }
                         aria-label={`Operator for condition ${index + 1}`}
                         className="w-20"
-                      >
-                        <option value="AND">AND</option>
-                        <option value="OR">OR</option>
-                        <option value="NOT">NOT</option>
-                      </Select>
+                        options={[
+                          ["AND", "AND"],
+                          ["OR", "OR"],
+                          ["NOT", "NOT"],
+                        ]}
+                      />
                     ) : (
-                      <span className="w-20 text-[11px] text-slate-500">where</span>
+                      <span className="w-20 text-xs text-muted-foreground">where</span>
                     )}
                     <Select
                       value={condition.field}
-                      onChange={(event) =>
+                      onValueChange={(next) =>
                         updateCondition(index, {
-                          field: event.target.value as SearchField,
+                          field: next as SearchField,
                         })
                       }
                       aria-label={`Field for condition ${index + 1}`}
                       className="w-32"
-                    >
-                      <option value="title">title</option>
-                      <option value="abstract">abstract</option>
-                      <option value="author">author</option>
-                      <option value="venue">venue</option>
-                      <option value="all">all fields</option>
-                    </Select>
+                      options={[
+                        ["title", "title"],
+                        ["abstract", "abstract"],
+                        ["author", "author"],
+                        ["venue", "venue"],
+                        ["all", "all fields"],
+                      ]}
+                    />
                     <Input
                       value={condition.value}
-                      onChange={(event) =>
-                        updateCondition(index, { value: event.target.value })
-                      }
+                      onChange={(event) => updateCondition(index, { value: event.target.value })}
                       placeholder="value"
                       aria-label={`Value for condition ${index + 1}`}
                       controlSize="sm"
                       className="min-w-0 flex-1"
                     />
-                    <button
-                      type="button"
+                    <Button
+                      variant="ghost"
+                      size="sm"
                       onClick={() => removeCondition(index)}
-                      className="touch-target px-1 text-[11px] text-slate-400 underline-offset-2 hover:text-slate-200 hover:underline"
+                      className="px-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
                       aria-label={`Remove condition ${index + 1}`}
                     >
                       remove
-                    </button>
+                    </Button>
                   </div>
                 ))
               )}
             </div>
 
             {activeFilterCount > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-800 pt-2 text-[11px] text-slate-400">
+              <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-2 text-xs text-muted-foreground">
                 <span className="font-medium uppercase tracking-wide">Active</span>
                 {yearFrom && <Chip className="tabular-nums">from {yearFrom}</Chip>}
                 {yearTo && <Chip className="tabular-nums">to {yearTo}</Chip>}
@@ -405,7 +375,7 @@ export function SearchForm({ controller }: { controller: SearchController }) {
             )}
           </div>
         )}
-        </form>
-      </Card>
+      </form>
+    </Card>
   );
 }

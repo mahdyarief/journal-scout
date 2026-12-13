@@ -1,28 +1,8 @@
-/*
- * shadcn/ui-based component layer.
- *
- * Every primitive below is a thin, themed wrapper over a shadcn/Radix
- * implementation: Button/Input/Label use the shadcn slot + cva pattern,
- * Select is Radix Select, and the feedback surfaces (Alert, Badge, Card,
- * Separator) follow shadcn structure. The public API of the previous
- * hand-rolled components is preserved so existing call sites keep working.
- */
-import type { ComponentProps, ReactNode } from "react";
-import { Slot } from "@radix-ui/react-slot";
-import { cva, type VariantProps } from "class-variance-authority";
-import { Loader2 } from "lucide-react";
+import { useId, useLayoutEffect, useRef, type ComponentProps, type ReactNode } from "react";
+import { ChevronDown, Loader2 } from "lucide-react";
 import { cn } from "../lib/utils";
-import {
-  Select as ShadcnSelect,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "./select";
 
 export { cn };
-export { ToggleGroup, ToggleGroupItem } from "./toggle-group";
-export { Checkbox, Label } from "./checkbox";
 
 /* --------------------------------------------------------------- Spinner */
 
@@ -34,13 +14,7 @@ const SPINNER_SIZES: Record<SpinnerSize, string> = {
   md: "h-4 w-4",
 };
 
-export function Spinner({
-  size = "sm",
-  className,
-}: {
-  size?: SpinnerSize;
-  className?: string;
-}) {
+export function Spinner({ size = "sm", className }: { size?: SpinnerSize; className?: string }) {
   return (
     <Loader2
       className={cn("shrink-0 animate-spin", SPINNER_SIZES[size], className)}
@@ -49,20 +23,11 @@ export function Spinner({
   );
 }
 
-export function LoadingLine({
-  children,
-  className,
-}: {
-  children: ReactNode;
-  className?: string;
-}) {
+export function LoadingLine({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <p
       role="status"
-      className={cn(
-        "m-0 flex items-center gap-2 text-[13px] text-slate-400",
-        className,
-      )}
+      className={cn("m-0 flex items-center gap-2 text-[13px] text-muted-foreground", className)}
     >
       <Spinner />
       {children}
@@ -72,262 +37,255 @@ export function LoadingLine({
 
 /* ---------------------------------------------------------------- Button */
 
-const buttonVariants = cva(
-  "touch-target inline-flex shrink-0 items-center justify-center gap-1.5 font-semibold no-underline transition-colors active:translate-y-px disabled:pointer-events-none disabled:opacity-50",
-  {
-    variants: {
-      variant: {
-        primary: "bg-sky-400 text-slate-950 hover:bg-sky-300",
-        ghost:
-          "border border-slate-500 text-slate-300 hover:bg-slate-800/60 hover:text-slate-100",
-        accent:
-          "border border-sky-500/50 text-sky-300 hover:bg-sky-500/15",
-        danger:
-          "border border-rose-500/50 text-rose-300 hover:bg-rose-500/15 hover:text-rose-200",
-        default: "bg-sky-400 text-slate-950 hover:bg-sky-300",
-        secondary:
-          "border border-slate-500 bg-slate-900/60 text-slate-200 hover:bg-slate-800",
-        outline:
-          "border border-slate-500 bg-transparent text-slate-200 hover:bg-slate-800/60",
-        link: "text-sky-400 underline-offset-2 hover:underline",
-      },
-      size: {
-        md: "h-8 rounded-md px-3 text-[13px]",
-        sm: "rounded px-1.5 py-0.5 text-[11px] font-normal",
-        default: "h-8 rounded-md px-3 text-[13px]",
-        icon: "h-8 w-8 rounded-md",
-      },
-    },
-    defaultVariants: {
-      variant: "primary",
-      size: "md",
-    },
-  },
-);
+type ButtonStyle = {
+  variant?: "primary" | "ghost" | "outline" | "secondary" | "accent" | "danger" | "link";
+  size?: "sm" | "md" | "icon";
+  className?: string;
+};
 
-export function buttonClass(
-  variant: "primary" | "ghost" | "accent" | "danger" | "default" | "secondary" | "outline" | "link" = "primary",
-  size: "md" | "sm" | "default" | "icon" = "md",
-  className?: string,
-): string {
-  return cn(buttonVariants({ variant, size }), className);
-}
-
-export interface ButtonProps
-  extends ComponentProps<"button">,
-    VariantProps<typeof buttonVariants> {
-  asChild?: boolean;
+function buttonProps({ variant = "primary", size = "md", className }: ButtonStyle) {
+  return {
+    className: cn("btn touch-target", variant === "accent" && "text-primary", className),
+    "data-variant": variant === "danger" ? "destructive" : variant === "accent" ? "outline" : variant,
+    "data-size": size === "md" ? "default" : size,
+  };
 }
 
 export function Button({
-  variant = "primary",
-  size = "md",
+  variant,
+  size,
   className,
   type = "button",
-  asChild = false,
   ...props
-}: ButtonProps) {
-  const Comp = asChild ? Slot : "button";
+}: ComponentProps<"button"> & ButtonStyle) {
+  return <button type={type} {...buttonProps({ variant, size, className })} {...props} />;
+}
+
+export function AnchorButton({
+  variant = "outline",
+  size,
+  className,
+  ...props
+}: ComponentProps<"a"> & ButtonStyle) {
+  return <a {...buttonProps({ variant, size, className })} {...props} />;
+}
+
+type ControlSize = { controlSize?: "md" | "sm" };
+
+export function Input({ controlSize, className, ...props }: ComponentProps<"input"> & ControlSize) {
   return (
-    <Comp
-      type={asChild ? undefined : type}
-      className={cn(buttonVariants({ variant, size }), className)}
+    <input
+      className={cn("input bg-background", controlSize === "sm" && "h-8 text-xs", className)}
       {...props}
     />
   );
 }
 
-export interface AnchorButtonProps
-  extends ComponentProps<"a">,
-    VariantProps<typeof buttonVariants> {}
-
-export function AnchorButton({
-  variant = "ghost",
-  size = "md",
-  className,
-  ...props
-}: AnchorButtonProps) {
-  return <a className={cn(buttonVariants({ variant, size }), className)} {...props} />;
+export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
+  return <textarea className={cn("textarea", className)} {...props} />;
 }
 
-/* ------------------------------------------------------------ Input / Label */
+export function Label({ className, ...props }: ComponentProps<"label">) {
+  return <label className={cn("label", className)} {...props} />;
+}
 
-const inputVariants = cva(
-  "rounded-md border border-slate-500 bg-slate-950/60 text-[13px] text-slate-100 outline-none transition-colors placeholder:text-slate-400 file:border-0 file:bg-transparent file:text-[13px] file:font-medium hover:border-slate-500 focus-visible:border-sky-400 focus-visible:ring-2 focus-visible:ring-sky-400/25 disabled:cursor-not-allowed disabled:opacity-50",
-  {
-    variants: {
-      controlSize: {
-        md: "h-9 px-3",
-        sm: "h-8 px-2.5",
-      },
-    },
-    defaultVariants: {
-      controlSize: "md",
-    },
-  },
-);
+export function Table({ className, ...props }: ComponentProps<"table">) {
+  return <table className={cn("table", className)} {...props} />;
+}
 
-export interface InputProps
-  extends ComponentProps<"input">,
-    VariantProps<typeof inputVariants> {}
+type SelectProps = {
+  value: string | number;
+  options: readonly [string, string][];
+  onValueChange: (value: string) => void;
+  "aria-label": string;
+  className?: string;
+  disabled?: boolean;
+};
 
-export function Input({ controlSize = "md", className, ...props }: InputProps) {
+export function Select({
+  value,
+  options,
+  onValueChange,
+  className,
+  disabled,
+  "aria-label": label,
+}: SelectProps) {
+  const id = useId();
+  const root = useRef<HTMLDivElement & { refresh?: () => void }>(null);
+  const input = useRef<HTMLInputElement>(null);
+
+  const optionsKey = options.map(([key, text]) => `${key}:${text}`).join("\n");
+
+  // Basecoat owns the trigger text and listbox. Sync external changes (e.g. history replay)
+  // without sending a second change event back to React. Depend on the
+  // options too: a value chosen before its option existed must show the
+  // new label once the option arrives, not the old label.
+  useLayoutEffect(() => {
+    const element = root.current!;
+    input.current!.value = String(value);
+    element.refresh?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value, optionsKey]);
+
+  useLayoutEffect(() => {
+    const element = root.current!;
+    const change = (event: Event) => {
+      if (event.target === element && event instanceof CustomEvent) onValueChange(event.detail.value);
+    };
+    element.addEventListener("change", change);
+    return () => element.removeEventListener("change", change);
+  }, [onValueChange]);
+
+  function positionMenu() {
+    const container = root.current!;
+    const menu = container.querySelector<HTMLElement>("[data-popover]")!;
+    const rect = container.getBoundingClientRect();
+    const available = window.innerHeight - rect.bottom;
+    menu.dataset.side = available < menu.offsetHeight + 8 && rect.top > available ? "top" : "bottom";
+    menu.dataset.align = rect.left + menu.offsetWidth > window.innerWidth - 8 ? "end" : "start";
+  }
+
   return (
-    <input className={cn(inputVariants({ controlSize }), className)} {...props} />
+    <div ref={root} className={cn("select min-w-0", className)}>
+      <button
+        type="button"
+        role="combobox"
+        onClickCapture={positionMenu}
+        onKeyDownCapture={positionMenu}
+        aria-label={label}
+        aria-controls={id}
+        aria-expanded="false"
+        disabled={disabled}
+        className="h-8 w-full bg-background text-xs"
+      >
+        <span />
+        <ChevronDown aria-hidden="true" />
+      </button>
+      <div data-popover="" aria-hidden="true">
+        <div id={id} className="max-h-60 overflow-y-auto" role="listbox" aria-label={label}>
+          {options.map(([key, text]) => (
+            <div key={key} role="option" data-value={key} data-label={text}>
+              {text}
+            </div>
+          ))}
+        </div>
+      </div>
+      <input ref={input} type="hidden" defaultValue={value} />
+    </div>
   );
 }
 
-/* ---------------------------------------------------------------- Select */
+export function Modal({
+  children,
+  onDismiss,
+  side,
+  ...props
+}: {
+  children: ReactNode;
+  onDismiss: () => void;
+  side?: "left" | "right";
+  id?: string;
+  "aria-label": string;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
 
-export interface SelectOption {
-  value: string;
-  label: string;
-  disabled?: boolean;
+  return (
+    <dialog
+      {...props}
+      ref={ref}
+      className={side ? "sheet" : "dialog"}
+      data-side={side}
+      onCancel={onDismiss}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onDismiss();
+      }}
+    >
+      {children}
+    </dialog>
+  );
 }
 
-type SelectControlSize = "md" | "sm";
-
-export interface SelectProps {
-  value?: string | number;
-  onChange?: (event: React.ChangeEvent<HTMLSelectElement>) => void;
-  disabled?: boolean;
-  name?: string;
-  className?: string;
-  "aria-label"?: string;
-  placeholder?: string;
-  controlSize?: SelectControlSize;
-  options?: SelectOption[];
-  children?: ReactNode;
+export function Checkbox({ className, ...props }: Omit<ComponentProps<"input">, "type">) {
+  return <input type="checkbox" className={cn("input shrink-0", className)} {...props} />;
 }
 
-/**
- * Radix Select wrapper.
- *
- * Call sites that pass `<option>` children keep working: options are read from
- * the React children. Call sites can also pass an explicit `options` array.
- */
-export function Select({
-  controlSize = "sm",
-  className,
+export function RadioGroup<T extends string>({
+  label,
   value,
   onChange,
-  disabled,
-  name,
   options,
-  children,
-  placeholder,
-  "aria-label": ariaLabel,
-}: SelectProps) {
-  const parsed: SelectOption[] =
-    options ??
-    extractOptions(children);
-
+}: {
+  label: string;
+  value: T;
+  onChange: (value: T) => void;
+  options: readonly [T, string][];
+}) {
+  const name = useId();
   return (
-    <ShadcnSelect
-      value={value === undefined || value === null ? undefined : String(value)}
-      onValueChange={(next) => {
-        onChange?.({
-          target: { value: next },
-        } as unknown as React.ChangeEvent<HTMLSelectElement>);
-      }}
-      disabled={disabled}
-      name={name}
-    >
-      <SelectTrigger
-        aria-label={ariaLabel}
-        className={cn(
-          controlSize === "md" ? "h-9 text-[13px]" : "h-8 text-[11px]",
-          className,
-        )}
-      >
-        <SelectValue placeholder={placeholder} />
-      </SelectTrigger>
-      <SelectContent>
-        {parsed.map((option) => (
-          <SelectItem
-            key={option.value}
-            value={option.value}
-            disabled={option.disabled}
-          >
-            {option.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </ShadcnSelect>
+    <fieldset className="flex flex-wrap gap-1">
+      <legend className="sr-only">{label}</legend>
+      {options.map(([id, title]) => (
+        <label key={id} className="btn" data-size="sm" data-variant="outline">
+          <input
+            type="radio"
+            name={name}
+            value={id}
+            checked={value === id}
+            onChange={() => onChange(id)}
+          />
+          {title}
+        </label>
+      ))}
+    </fieldset>
   );
 }
-
-function extractOptions(children: ReactNode): SelectOption[] {
-  const result: SelectOption[] = [];
-  const visit = (nodes: ReactNode) => {
-    if (Array.isArray(nodes)) {
-      nodes.forEach(visit);
-      return;
-    }
-    if (
-      nodes &&
-      typeof nodes === "object" &&
-      "props" in nodes &&
-      (nodes as { type?: unknown }).type === "option"
-    ) {
-      const props = (nodes as { props: { value?: string; children?: ReactNode; disabled?: boolean } }).props;
-      result.push({
-        value: String(props.value ?? ""),
-        label: typeof props.children === "string" ? props.children : String(props.value ?? ""),
-        disabled: props.disabled,
-      });
-      return;
-    }
-  };
-  visit(children);
-  return result;
-}
-
-/* ------------------------------------------------------- Layout surfaces */
 
 export function Card({ className, ...props }: ComponentProps<"div">) {
   return (
-    <div
-      className={cn(
-        "rounded-lg border border-slate-800 bg-slate-900/40 text-slate-100",
-        className,
-      )}
-      {...props}
-    />
+    <div className={cn("card scout-card min-w-0 overflow-visible gap-0 p-4", className)} {...props} />
   );
 }
 
 export function Panel({ className, ...props }: ComponentProps<"div">) {
+  return <Card className={cn("bg-muted p-3", className)} {...props} />;
+}
+
+export function Chip({
+  className,
+  variant = "secondary",
+  ...props
+}: ComponentProps<"span"> & {
+  variant?: "secondary" | "outline";
+}) {
   return (
-    <div
-      className={cn("rounded-lg border border-slate-800 bg-slate-950/50", className)}
+    <span
+      data-variant={variant}
+      className={cn("badge h-auto max-w-full whitespace-normal break-words", className)}
       {...props}
     />
   );
 }
 
-const badgeVariants = cva(
-  "inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] leading-4",
-  {
-    variants: {
-      variant: {
-        default: "border-slate-700 bg-slate-800/50 text-slate-300",
-        secondary: "border-slate-700 bg-slate-800/70 text-slate-200",
-        outline: "border-slate-600 bg-transparent text-slate-300",
-      },
-    },
-    defaultVariants: {
-      variant: "default",
-    },
-  },
-);
+/* Wave 10 W3 helpers (additive aliases over Button/AnchorButton) */
 
-export interface ChipProps
-  extends ComponentProps<"span">,
-    VariantProps<typeof badgeVariants> {}
+export function TextButton({
+  variant = "link",
+  ...props
+}: ComponentProps<"button"> & ButtonStyle) {
+  return <Button variant={variant} {...props} />;
+}
 
-export function Chip({ className, variant, ...props }: ChipProps) {
-  return <span className={cn(badgeVariants({ variant }), className)} {...props} />;
+export function LinkButton({
+  to,
+  variant = "link",
+  ...props
+}: { to: string } & ComponentProps<"a"> & ButtonStyle) {
+  return <AnchorButton href={to} variant={variant} {...props} />;
 }
 
 /* -------------------------------------------------------------- Page head */
@@ -341,11 +299,9 @@ export interface PageHeaderProps {
 export function PageHeader({ title, description, className }: PageHeaderProps) {
   return (
     <section className={cn("space-y-1.5", className)}>
-      <h1 className="m-0 text-xl font-semibold tracking-tight text-slate-50">
-        {title}
-      </h1>
+      <h1 className="m-0 text-2xl font-bold sm:text-[28px] tracking-tight text-foreground">{title}</h1>
       {description && (
-        <p className="m-0 text-[13px] leading-relaxed text-slate-400">{description}</p>
+        <p className="m-0 text-[13px] leading-relaxed text-muted-foreground">{description}</p>
       )}
     </section>
   );
@@ -356,10 +312,10 @@ export function PageHeader({ title, description, className }: PageHeaderProps) {
 type AlertTone = "error" | "warn" | "ok" | "info";
 
 const ALERT_TONES: Record<AlertTone, string> = {
-  error: "border-red-500/40 bg-red-500/10 text-red-200",
-  warn: "border-amber-500/40 bg-amber-500/10 text-amber-200",
-  ok: "border-emerald-500/40 bg-emerald-500/10 text-emerald-200",
-  info: "border-sky-500/40 bg-sky-500/10 text-sky-200",
+  error: "border-red-500/40 bg-red-500/10 text-red-800",
+  warn: "border-amber-500/40 bg-amber-500/10 text-amber-800",
+  ok: "border-emerald-500/40 bg-emerald-500/10 text-emerald-800",
+  info: "border-primary/40 bg-primary/10 text-primary",
 };
 
 export interface AlertProps extends ComponentProps<"div"> {
@@ -370,11 +326,7 @@ export function Alert({ tone = "error", className, ...props }: AlertProps) {
   return (
     <div
       role={tone === "error" ? "alert" : "status"}
-      className={cn(
-        "relative w-full rounded-lg border px-3 py-2 text-[13px]",
-        ALERT_TONES[tone],
-        className,
-      )}
+      className={cn("alert px-3 py-2 text-[13px]", ALERT_TONES[tone], className)}
       {...props}
     />
   );
@@ -399,15 +351,15 @@ export interface FieldProps {
 
 export function Field({ label, hint, className, children }: FieldProps) {
   return (
-    <label className={cn("flex flex-col gap-1 text-[11px] text-slate-400", className)}>
+    <Label className={cn("flex flex-col gap-1 text-xs text-muted-foreground", className)}>
       {label}
       {children}
-      {hint && <span className="text-[11px] text-slate-400">{hint}</span>}
-    </label>
+      {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+    </Label>
   );
 }
 
 /* ------------------------------------------------------------ Navigation */
 
 export const LINK_CLASS =
-  "text-sky-400 underline-offset-2 no-underline hover:text-sky-300 hover:underline";
+  "btn inline h-auto whitespace-normal p-0 text-left text-primary hover:underline";

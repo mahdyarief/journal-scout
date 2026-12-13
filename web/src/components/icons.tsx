@@ -4,6 +4,8 @@ import {
   ChevronDown,
   FileDown,
   History,
+  Inbox,
+  LibraryBig,
   Mountain,
   Network,
   PanelLeftClose,
@@ -59,6 +61,14 @@ export function SlidersIcon({ className }: IconProps) {
 
 export function CloseIcon({ className }: IconProps) {
   return <X className={className} strokeWidth={1.6} aria-hidden="true" />;
+}
+
+export function LibraryIcon({ className }: IconProps) {
+  return <LibraryBig className={className} strokeWidth={1.6} aria-hidden="true" />;
+}
+
+export function ImportsIcon({ className }: IconProps) {
+  return <Inbox className={className} strokeWidth={1.6} aria-hidden="true" />;
 }
 
 export function PdfIcon({ className }: IconProps) {

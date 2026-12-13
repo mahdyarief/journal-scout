@@ -17,6 +17,15 @@ def _watches(request: Any):
     return request.app.state.watches
 
 
+def _jsonable_watch(watch: dict) -> dict:
+    """GET representation: `seen` is a set in WatchStore; serialize as sorted list."""
+    out = dict(watch)
+    seen = out.get("seen")
+    if isinstance(seen, (set, frozenset)):
+        out["seen"] = sorted(seen)
+    return out
+
+
 async def watches_list_create(request: Any):
     store = _watches(request)
     if store is None:
@@ -36,7 +45,7 @@ async def watches_list_create(request: Any):
             filters=body.get("filters"),
         )
         return JSONResponse({"id": watch_id}, status_code=201)
-    return JSONResponse({"watches": await store.list()})
+    return JSONResponse({"watches": [_jsonable_watch(w) for w in await store.list()]})
 
 
 async def watch_delete(request: Any):

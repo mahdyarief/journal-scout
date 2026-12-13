@@ -13,6 +13,13 @@ kebenaran tentang repo ini sendiri**.
 | [03-gap-analysis.md](03-gap-analysis.md) | Gap terhadap PoP8, dipetakan ke kode |
 | [04-roadmap.md](04-roadmap.md) | Urutan pengerjaan berdasarkan biaya/manfaat |
 | [05-usage-guide.md](05-usage-guide.md) | Panduan pemakaian MCP tool dan web UI, sintaks query, prompt siap pakai |
+| [06-paper-lib.md](06-paper-lib.md) | Integrasi kode paper-lib dan batas data privat |
+| [07-library-storage.md](07-library-storage.md) | SQLite, teks lengkap, chunk, indeks dan audit cakupan |
+| [08-pdf-registration.md](08-pdf-registration.md) | Nama file bebas, dokumen tanpa DOI dan pemeriksaan batch PDF |
+| [09-production-readiness.md](09-production-readiness.md) | Audit produksi, kontrak impor otomatis dan bukti yang perlu diuji |
+| [10-library-operations.md](10-library-operations.md) | Operasi lokal, impor dan pemulihan |
+| [11-research-workflow.md](11-research-workflow.md) | Panduan langkah alur penelitian lapisan 9A/9B/10: root web dan MCP, kandidat dari watch, persetujuan dan perlindungan versi, matriks, verifikasi, cadangan dan indeks E5 opsional |
+| [Rencana migrasi](plans/paper-lib-migration.md) | Gelombang 6–10, pembagian empat worker dan pemulihan |
 
 ## Aturan pemeliharaan
 

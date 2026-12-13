@@ -9,10 +9,16 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  test:
+  test-core:
+    name: test core (py${{ matrix.python-version }}, dev+web)
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         python-version: ["3.10", "3.11", "3.12"]
 
@@ -29,11 +35,102 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Install dependencies
-        run: uv sync --extra dev --extra web
+      # Locked: uv.lock is the source of truth (--locked fails on drift).
+      # --python matches setup-python so uv uses that interpreter.
+      - name: Install locked deps (dev + web, core)
+        run: uv sync --locked --python ${{ matrix.python-version }} --extra dev --extra web
 
-      - name: Run tests
-        run: uv run pytest -q
+      # real_e5 test is env-gated (JOSC_TEST_REAL_E5=1); plain run stays offline.
+      - name: Run tests (core)
+        run: uv run --no-sync --locked pytest -q
 
       - name: Lint
-        run: uv run ruff check .
+        run: uv run --no-sync --locked ruff check .
+
+  test-library:
+    name: test library (py${{ matrix.python-version }}, dev+web+library+pdf)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+        with:
+          enable-cache: true
+
+      - name: Install locked deps (dev + web + library + pdf)
+        run: uv sync --locked --python ${{ matrix.python-version }} --extra dev --extra web --extra library --extra pdf
+
+      - name: Run tests (library)
+        run: uv run --no-sync --locked pytest -q
+
+      - name: Lint
+        run: uv run --no-sync --locked ruff check .
+
+  web:
+    name: web typecheck + build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # Locked web install from the lockfile.
+      - name: Install web deps (locked)
+        working-directory: web
+        run: npm ci
+
+      - name: Typecheck
+        working-directory: web
+        run: npm run typecheck
+
+      - name: Build
+        working-directory: web
+        run: npm run build
+
+  real-e5:
+    name: integration (real E5, separate job)
+    # Separate from the matrix: fetch the pinned model first, then verify.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+        with:
+          enable-cache: true
+
+      - name: Install locked deps (dev + web + library + pdf)
+        run: uv sync --locked --python 3.12 --extra dev --extra web --extra library --extra pdf
+
+      # paper-index fetch downloads the pinned revision and checks SHA-256.
+      - name: Fetch pinned E5 model (paper-index fetch)
+        run: uv run --no-sync --locked paper-index fetch
+
+      - name: Verify local E5 model by hash (no download)
+        run: uv run --no-sync --locked python -c "from josc.library.dense import model_files; print(model_files())"
+
+      - name: Run real E5 test only (env-gated)
+        env:
+          JOSC_TEST_REAL_E5: "1"
+        run: uv run --no-sync --locked pytest -q -m real_e5 tests/test_library_workflow_e2e.py

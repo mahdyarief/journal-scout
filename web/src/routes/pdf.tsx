@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearch } from "@tanstack/react-router";
 import { downloadPdf, type PdfDownload } from "../lib/api";
+import { SaveToLibraryButton } from "../components/libraryImport/SaveToLibraryButton";
 import {
   Alert,
   Button,
   Card,
   Checkbox,
   Chip,
-  Label,
   PageHeader,
   Spinner,
-  ToggleGroup,
-  ToggleGroupItem,
+  RadioGroup,
   cn,
+  Label,
+  Textarea,
 } from "../components/ui";
 
 const MAX_ITEMS = 25;
@@ -167,46 +168,44 @@ export function PdfPage() {
 
       <Card className="space-y-2 p-2.5">
         <form onSubmit={submit} className="space-y-2">
-          <textarea
+          <Textarea
             value={text}
             onChange={(event) => setText(event.target.value)}
             rows={4}
             spellCheck={false}
             placeholder={"10.1016/j.cosrev.2026.101054\nhttps://doi.org/10.1145/3637870\n2401.12345"}
             aria-label="DOIs or arXiv ids, one per line"
-            className="scroll-thin w-full resize-y rounded-md border border-slate-500 bg-slate-950/60 px-3 py-2 font-mono text-[13px] text-slate-100 outline-none transition-colors placeholder:text-slate-500 focus-visible:border-sky-400 focus-visible:ring-2 focus-visible:ring-sky-400/25"
+            className="scroll-thin w-full resize-y font-mono text-sm"
           />
 
-          <div className="flex flex-col gap-2 border-t border-slate-800 pt-2 sm:flex-row sm:flex-wrap sm:items-center">
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+          <div className="flex flex-col gap-2 border-t border-border pt-2 sm:flex-row sm:flex-wrap sm:items-center">
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <span className="font-medium uppercase tracking-wide">Sci-Net</span>
-              <ToggleGroup
-                type="single"
+              <RadioGroup
+                label="Sci-Net"
                 value={scinet}
-                onValueChange={(value) => {
-                  if (value) setScinet(value as ScinetMode);
-                }}
-                className="text-[11px]"
-              >
-                <ToggleGroupItem value="default">Server default</ToggleGroupItem>
-                <ToggleGroupItem value="on">On</ToggleGroupItem>
-                <ToggleGroupItem value="off">Off</ToggleGroupItem>
-              </ToggleGroup>
+                onChange={setScinet}
+                options={[
+                  ["default", "Server default"],
+                  ["on", "On"],
+                  ["off", "Off"],
+                ]}
+              />
             </div>
 
             <div className="flex items-center gap-1.5">
               <Checkbox
                 id="pdf-autosave"
                 checked={autoSave}
-                onCheckedChange={(value) => setAutoSave(value === true)}
+                onChange={({ target: { checked } }) => setAutoSave(checked)}
               />
-              <Label htmlFor="pdf-autosave" className="text-[12px] text-slate-300">
+              <Label htmlFor="pdf-autosave" className="text-xs text-foreground">
                 Save each PDF as soon as it is ready
               </Label>
             </div>
 
             <div className="flex items-center gap-2 sm:ml-auto">
-              <span className="text-[11px] tabular-nums text-slate-400">
+              <span className="text-xs tabular-nums text-muted-foreground">
                 {identifiers.length} identifier{identifiers.length === 1 ? "" : "s"}
               </span>
               {running && (
@@ -233,29 +232,29 @@ export function PdfPage() {
 
       {rows.length > 0 && (
         <section className="space-y-2">
-          <h2 className="m-0 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+          <h2 className="m-0 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Results{" "}
             <span className="font-normal normal-case tracking-normal tabular-nums">
               · {ready} ready{failed ? ` · ${failed} failed` : ""}
             </span>
           </h2>
-          <Card className="divide-y divide-slate-800/70">
+          <Card className="divide-y divide-border">
             {rows.map((row) => (
               <div
                 key={row.identifier}
                 className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center"
               >
                 <div className="min-w-0 flex-1 space-y-1">
-                  <p className="m-0 truncate font-mono text-[12.5px] text-slate-200">
+                  <p className="m-0 truncate font-mono text-[12.5px] text-foreground">
                     {row.identifier}
                   </p>
                   {row.result?.title && (
-                    <p className="m-0 line-clamp-2 text-[13px] leading-snug text-slate-300">
+                    <p className="m-0 line-clamp-2 text-[13px] leading-snug text-foreground">
                       {row.result.title}
                     </p>
                   )}
                   {row.state === "error" && (
-                    <p className="m-0 text-[12px] leading-snug text-red-300">{row.error}</p>
+                    <p className="m-0 text-xs leading-snug text-red-800">{row.error}</p>
                   )}
                   {row.result && (
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -263,7 +262,7 @@ export function PdfPage() {
                         <Chip
                           className={cn(
                             row.result.source === "scinet" &&
-                              "border-amber-500/40 bg-amber-500/10 text-amber-200",
+                              "border-amber-500/40 bg-amber-500/10 text-amber-800",
                           )}
                           title={row.result.pdfUrl ?? undefined}
                         >
@@ -271,7 +270,7 @@ export function PdfPage() {
                         </Chip>
                       )}
                       {row.result.via && <Chip variant="outline">via {row.result.via}</Chip>}
-                      <span className="text-[11px] tabular-nums text-slate-400">
+                      <span className="text-xs tabular-nums text-muted-foreground">
                         {formatSize(row.result.blob.size)} · {row.result.filename}
                       </span>
                     </div>
@@ -280,7 +279,7 @@ export function PdfPage() {
 
                 <div className="flex shrink-0 items-center gap-2">
                   {(row.state === "queued" || row.state === "loading") && (
-                    <span className="flex items-center gap-1.5 text-[12px] text-slate-400">
+                    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                       {row.state === "loading" ? <Spinner size="xs" /> : null}
                       {row.state === "loading" ? "Fetching…" : "Queued"}
                     </span>
@@ -294,12 +293,10 @@ export function PdfPage() {
                       >
                         Open
                       </Button>
-                      <Button
-                        size="sm"
-                        onClick={() => saveBlob(row.objectUrl!, row.result!.filename)}
-                      >
+                      <Button size="sm" onClick={() => saveBlob(row.objectUrl!, row.result!.filename)}>
                         Save PDF
                       </Button>
+                      <SaveToLibraryButton key={`${row.identifier}|${row.objectUrl ?? ""}`} identifier={row.identifier} />
                     </>
                   )}
                 </div>
@@ -307,7 +304,7 @@ export function PdfPage() {
             ))}
           </Card>
           {rows.some((row) => row.result?.source === "scinet") && (
-            <p className="m-0 text-[11px] leading-relaxed text-slate-400">
+            <p className="m-0 text-xs leading-relaxed text-muted-foreground">
               Sci-Net copies are hosted outside the publisher's licence.
             </p>
           )}

@@ -62,9 +62,36 @@ from .search_routes import (
     search_author,
     searches,
 )
+from .personal_library_routes import routes as personal_library_routes
+from .personal_library_routes import resume_queued_jobs
 from .watch_routes import watch_delete, watch_feed, watches_list_create
+from starlette.types import ASGIApp, Receive, Send
+
 from ..watches import WatchStore
 from .state import _store, setup_state, teardown_state
+
+
+class PrivateLibraryCorsStrip:
+    """Remove public wildcard CORS headers from the private namespace."""
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope.get("type") != "http" or not scope.get("path", "").startswith("/api/library/"):
+            await self.app(scope, receive, send)
+            return
+
+        async def send_no_cors(message):
+            if message["type"] == "http.response.start":
+                message = dict(message)
+                message["headers"] = [
+                    (k, v) for k, v in message.get("headers", [])
+                    if not k.lower().decode("latin-1").startswith("access-control-")
+                ]
+            await send(message)
+
+        await self.app(scope, receive, send_no_cors)
 
 _dist_env = os.getenv("JOSC_WEB_DIST")
 WEB_DIST = (
@@ -97,6 +124,10 @@ class SPAStaticFiles(StaticFiles):
 async def lifespan(app: Starlette):
     await setup_state()
     app.state.watches = WatchStore(_store()) if _store() is not None else None
+    # Drain private-library jobs a previous web process left queued.
+    # No-ops unless JOSC_WEB_LIBRARY_ROOT is set and write is allowed;
+    # the queue flock keeps one writer per root.
+    await resume_queued_jobs()
     try:
         yield
     finally:
@@ -139,6 +170,12 @@ routes = [
     Route("/api/watches/{watch_id}/feed", watch_feed),
 ]
 
+# Private library namespace (wave 9A): registered before the SPA mount.
+# It is inert (404 disabled) unless JOSC_WEB_LIBRARY_ROOT is configured;
+# it never inherits the public wildcard CORS for its own responses
+# (each handler sets Cache-Control: no-store and no CORS headers).
+routes.extend(personal_library_routes())
+
 if WEB_DIST.is_dir():
     routes.append(
         Mount("/", app=SPAStaticFiles(directory=str(WEB_DIST), html=True), name="web")
@@ -151,6 +188,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
 )
+app.add_middleware(PrivateLibraryCorsStrip)
 
 
 def start() -> None:

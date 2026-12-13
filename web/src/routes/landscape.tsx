@@ -1,25 +1,17 @@
 import { useMemo, useState } from "react";
 import { fetchLandscape } from "../lib/api";
 import type { LandscapeCluster, LandscapeNode, LandscapeResponse } from "../lib/types";
-import {
-  Alert,
-  Button,
-  Card,
-  Input,
-  PageHeader,
-  Spinner,
-  cn,
-} from "../components/ui";
+import { Alert, Button, Card, Input, PageHeader, Spinner, cn, Label, Chip } from "../components/ui";
 
 const CLUSTER_COLORS = [
-  "#38bdf8",
-  "#a78bfa",
-  "#34d399",
-  "#fbbf24",
-  "#fb7185",
-  "#22d3ee",
-  "#f472b6",
-  "#a3e635",
+  "#2256d8",
+  "#7041bf",
+  "#08765c",
+  "#995500",
+  "#b62549",
+  "#006f83",
+  "#aa2372",
+  "#4a7010",
 ];
 
 const WIDTH = 960;
@@ -51,10 +43,7 @@ function scaleNodes(nodes: LandscapeNode[]) {
   );
 }
 
-function clusterCentroids(
-  nodes: LandscapeNode[],
-  positions: Map<string, { x: number; y: number }>,
-) {
+function clusterCentroids(nodes: LandscapeNode[], positions: Map<string, { x: number; y: number }>) {
   const buckets = new Map<number, { x: number; y: number; count: number }>();
   for (const node of nodes) {
     const position = positions.get(node.id);
@@ -83,10 +72,7 @@ export function LandscapePage() {
   const [activeCluster, setActiveCluster] = useState<number | null>(null);
 
   const positions = useMemo(() => scaleNodes(data?.nodes ?? []), [data]);
-  const centroids = useMemo(
-    () => clusterCentroids(data?.nodes ?? [], positions),
-    [data, positions],
-  );
+  const centroids = useMemo(() => clusterCentroids(data?.nodes ?? [], positions), [data, positions]);
 
   async function run() {
     if (!query.trim()) return;
@@ -126,15 +112,15 @@ export function LandscapePage() {
             void run();
           }}
         >
-          <label className="flex min-w-[260px] flex-1 flex-col gap-1 text-[12px] text-slate-400">
+          <Label className="flex min-w-[260px] flex-1 flex-col gap-1 text-xs text-muted-foreground">
             Keyword or question
             <Input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="e.g. graph neural networks for drug discovery"
             />
-          </label>
-          <label className="flex w-28 flex-col gap-1 text-[12px] text-slate-400">
+          </Label>
+          <Label className="flex w-28 flex-col gap-1 text-xs text-muted-foreground">
             Clusters
             <Input
               value={nClusters}
@@ -142,8 +128,8 @@ export function LandscapePage() {
               inputMode="numeric"
               placeholder="auto"
             />
-          </label>
-          <label className="flex w-28 flex-col gap-1 text-[12px] text-slate-400">
+          </Label>
+          <Label className="flex w-28 flex-col gap-1 text-xs text-muted-foreground">
             Per source
             <Input
               value={limit}
@@ -151,7 +137,7 @@ export function LandscapePage() {
               inputMode="numeric"
               placeholder="50"
             />
-          </label>
+          </Label>
           <Button type="submit" variant="primary" disabled={loading || !query.trim()}>
             {loading ? <Spinner size="xs" /> : null}
             Build map
@@ -163,19 +149,19 @@ export function LandscapePage() {
       {data ? (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_320px]">
           <Card className="overflow-hidden p-0">
-            <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2 text-[12px] text-slate-400">
+            <div className="flex items-center justify-between border-b border-border px-4 py-2 text-xs text-muted-foreground">
               <span>
-                {data.stats.papers} papers · {data.stats.clusters} clusters ·{" "}
-                {data.stats.terms} terms
+                {data.stats.papers} papers · {data.stats.clusters} clusters · {data.stats.terms} terms
               </span>
               {activeCluster !== null ? (
-                <button
-                  type="button"
-                  className="text-sky-300 hover:text-sky-200"
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-primary hover:text-primary"
                   onClick={() => setActiveCluster(null)}
                 >
                   Clear filter
-                </button>
+                </Button>
               ) : null}
             </div>
             <svg
@@ -188,8 +174,7 @@ export function LandscapePage() {
               {(data.nodes ?? []).map((node) => {
                 const position = positions.get(node.id);
                 if (!position) return null;
-                const dimmed =
-                  activeCluster !== null && node.cluster !== activeCluster;
+                const dimmed = activeCluster !== null && node.cluster !== activeCluster;
                 return (
                   <circle
                     key={node.id}
@@ -198,7 +183,7 @@ export function LandscapePage() {
                     r={dimmed ? 3 : 5}
                     fill={colorFor(node.cluster)}
                     opacity={dimmed ? 0.18 : 0.9}
-                    stroke={dimmed ? "none" : "#0f172a"}
+                    stroke={dimmed ? "none" : "var(--background)"}
                     strokeWidth={1}
                   >
                     <title>{`${node.title}${node.year ? ` (${node.year})` : ""}`}</title>
@@ -217,7 +202,7 @@ export function LandscapePage() {
                     textAnchor="middle"
                     fontSize={12}
                     fontWeight={600}
-                    fill={dimmed ? "#334155" : colorFor(cluster)}
+                    fill={dimmed ? "var(--muted-foreground)" : colorFor(cluster)}
                   >
                     {label.label}
                   </text>
@@ -228,17 +213,17 @@ export function LandscapePage() {
 
           <div className="flex flex-col gap-2">
             {(data.clusters ?? []).map((cluster) => (
-              <button
+              <Button
+                variant="ghost"
+                size="sm"
                 key={cluster.id}
-                type="button"
-                onClick={() =>
-                  setActiveCluster(activeCluster === cluster.id ? null : cluster.id)
-                }
+
+                onClick={() => setActiveCluster(activeCluster === cluster.id ? null : cluster.id)}
                 className={cn(
-                  "rounded-lg border p-3 text-left transition-colors",
+                  "h-auto flex-col items-stretch whitespace-normal rounded-lg border p-3 text-left transition-colors",
                   activeCluster === cluster.id
-                    ? "border-sky-500/60 bg-sky-500/10"
-                    : "border-slate-800 bg-slate-900/40 hover:border-slate-700",
+                    ? "border-primary/60 bg-primary/10"
+                    : "border-border bg-background hover:border-border",
                 )}
               >
                 <div className="flex items-center gap-2">
@@ -246,45 +231,43 @@ export function LandscapePage() {
                     className="h-2.5 w-2.5 shrink-0 rounded-full"
                     style={{ background: colorFor(cluster.id) }}
                   />
-                  <span className="text-[13px] font-semibold text-slate-100">
-                    {cluster.label}
-                  </span>
+                  <span className="text-[13px] font-semibold text-foreground">{cluster.label}</span>
                 </div>
-                <div className="mt-1 text-[11px] text-slate-400">
+                <div className="mt-1 text-xs text-muted-foreground">
                   {cluster.size} papers · median {Math.round(cluster.median_year)}
                 </div>
                 {cluster.top_topics.length > 0 ? (
-                  <div className="mt-1 line-clamp-2 text-[11px] text-slate-500">
+                  <div className="mt-1 line-clamp-2 text-xs text-muted-foreground">
                     {cluster.top_topics.join(" · ")}
                   </div>
                 ) : null}
                 {cluster.study_types && Object.keys(cluster.study_types).length > 0 ? (
                   <div className="mt-1 flex flex-wrap gap-1">
                     {Object.entries(cluster.study_types).map(([kind, count]) => (
-                      <span
+                      <Chip
                         key={kind}
-                        className="rounded-full border border-emerald-700/40 bg-emerald-500/[0.07] px-1.5 py-0.5 text-[10px] text-emerald-300"
+                        className="border-emerald-700/40 bg-emerald-500/[0.07] px-1.5 py-0.5 text-[10px] text-emerald-800"
                       >
                         {kind} · {count}
-                      </span>
+                      </Chip>
                     ))}
                   </div>
                 ) : null}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
       ) : null}
 
       {!data && !loading && !error ? (
-        <Card className="p-6 text-[13px] text-slate-400">
-          Enter a keyword to generate a map. Similar papers group into clusters;
-          each cluster is named from its most distinctive terms.
+        <Card className="p-6 text-[13px] text-muted-foreground">
+          Enter a keyword to generate a map. Similar papers group into clusters; each cluster is named
+          from its most distinctive terms.
         </Card>
       ) : null}
 
       {data && visibleClusters.length === 0 ? (
-        <Card className="p-4 text-[13px] text-slate-400">No papers matched.</Card>
+        <Card className="p-4 text-[13px] text-muted-foreground">No papers matched.</Card>
       ) : null}
     </div>
   );

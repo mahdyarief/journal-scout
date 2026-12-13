@@ -1,0 +1,32 @@
+Provenance and publication hold for adapted paper-lib code
+============================================================
+
+Adapted code
+------------
+Parts of this repository under ``src/josc/library/`` (and related tests and
+documents) were adapted from the ``mahdyarief/paper-lib`` repository at
+commit b33ed123a4019fec3db2f398008e6718d2888bfd. Git history for the
+source CLI and tests credits Mahdy Arief.
+
+License status
+--------------
+The reviewed source tree and CLI project metadata contain no explicit
+license for this code. Redistribution permission remains unconfirmed.
+The ``LICENSE`` file in this repository is the MIT license for the
+original journal-scout code. That MIT license does not, by itself,
+license the adapted paper-lib portions.
+
+Publication hold
+----------------
+Do not publish, distribute, or host the adapted paper-lib portions —
+including in a source distribution, a wheel, a container image, or a
+hosted service — until the author has granted explicit permission or a
+license that covers that distribution. Keep those portions in private,
+local use only until then.
+
+Private collection data
+-----------------------
+No personal paper collection, bibliography, catalog, index, model, or
+collection statistic from the source work is part of this repository or
+its distributions. Operator-run libraries stay outside Git and outside
+published artifacts; see ``docs/journal-scout/10-library-operations.md``.

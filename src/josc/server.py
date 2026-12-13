@@ -1001,9 +1001,17 @@ async def _build_server():
     scopus_provider = next(p for p in providers if p.name == "scopus")
     server = Server("journal-scout")
 
+    library, private_tools = None, []
+    if TRANSPORT == "stdio" and os.getenv("JOSC_LIBRARY_ROOT"):
+        from .library.bridge import attach
+        library, private_tools = await attach(server, providers)
+
     @server.list_tools()
     async def _list_tools() -> List[types.Tool]:
-        return _tool_list()
+        public = _tool_list()
+        if library:
+            public = [tool for tool in public if tool.name != "get_pdf"]
+        return public + private_tools
 
     async def _client_roots() -> List[str]:
         """The client's workspace folders, when it supports MCP roots."""
@@ -1027,6 +1035,12 @@ async def _build_server():
     @server.call_tool()
     async def _call_tool(tool_name: str, arguments: Dict[str, Any]) -> List[types.TextContent]:
         args = arguments or {}
+        if library and tool_name in library.names:
+            return await library.call(tool_name, args)
+        if tool_name.startswith("library_") or tool_name == "search_unified":
+            raise ValueError("Local library tool is disabled")
+        if library and tool_name == "get_pdf":
+            raise ValueError("Managed downloads require write and auto-registration")
         if tool_name == "get_pdf":
             # Not cached: it writes a file (stdio) or arms a download link (http).
             try:

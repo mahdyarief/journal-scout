@@ -7,6 +7,10 @@ Referensi: gap lengkap di [`03-gap-analysis.md`](03-gap-analysis.md).
 
 ---
 
+## Penggabungan paper-lib
+
+Arah pengembangan yang disetujui mencakup [satu produk dan seluruh koleksi](06-paper-lib.md). Prioritas awal adalah [menyimpan teks dan chunk di SQLite](07-library-storage.md) dan [menerima nama PDF bebas dengan DOI opsional](08-pdf-registration.md). Tahapan pelaksanaan ada di [rencana migrasi](plans/paper-lib-migration.md). Nomor gelombang mengikuti roadmap paper-lib dan terpisah dari fase historis di bawah.
+
 ## Fase 1 — Buka fitur yang sudah ada (P0) — ✅ 2026-10-24
 
 Tidak ada fitur baru yang perlu dirancang. Semua mesinnya sudah ada.

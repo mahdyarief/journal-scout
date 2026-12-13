@@ -114,19 +114,14 @@ export function ExportMenu({
       <div className="flex flex-wrap items-center gap-1.5">
         <Select
           value={format}
-          onChange={(event) => {
-            setFormat(event.target.value as ExportFormat);
+          onValueChange={(next) => {
+            setFormat(next as ExportFormat);
             setPreview(null);
           }}
           disabled={disabled}
           aria-label="Export format"
-        >
-          {EXPORT_FORMATS.map((value) => (
-            <option key={value} value={value}>
-              {value}
-            </option>
-          ))}
-        </Select>
+          options={EXPORT_FORMATS.map((format) => [format, format])}
+        />
         <Button onClick={handleDownload} disabled={disabled}>
           {busy ? "Working…" : "Download"}
         </Button>
@@ -137,26 +132,27 @@ export function ExportMenu({
           Details
         </Button>
         {message && (
-          <span className={failed ? "text-[11px] text-red-300" : "text-[11px] text-slate-400"}>
+          <span className={failed ? "text-xs text-red-800" : "text-xs text-muted-foreground"}>
             {message}
           </span>
         )}
       </div>
       {preview !== null && (
-        <div className="rounded-md border border-slate-700 bg-slate-950/60">
-          <div className="flex items-center justify-between border-b border-slate-700 px-2 py-1">
-            <span className="text-[11px] text-slate-400">
+        <div className="code-block">
+          <div className="flex items-center justify-between border-b border-border px-2 py-1">
+            <span className="text-xs text-muted-foreground">
               {format} preview · {preview.length} chars
             </span>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={() => setPreview(null)}
-              className="touch-target text-[11px] text-slate-400 hover:text-slate-100"
+              className="text-xs text-muted-foreground hover:text-foreground"
             >
               Close
-            </button>
+            </Button>
           </div>
-          <pre className="scroll-thin max-h-56 overflow-auto whitespace-pre-wrap px-2 py-1.5 text-[11px] text-slate-300">
+          <pre className="scroll-thin max-h-56 overflow-auto whitespace-pre-wrap px-2 py-1.5 text-xs text-foreground">
             {preview || "(empty output)"}
           </pre>
         </div>
