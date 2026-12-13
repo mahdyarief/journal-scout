@@ -1,6 +1,6 @@
 # 06 — Penggabungan paper-lib ke journal-scout
 
-**Keputusan penggabungan disetujui.** Journal-scout menjadi produk utama dan kode pustaka masuk sebagai modul lokal. Koleksi pribadi tidak menjadi bagian repositori, paket distribusi, atau layanan hosted. Operator dapat memigrasikan koleksi miliknya sendiri ke pustaka lokal dengan panduan di [rencana migrasi](plans/paper-lib-migration.md); laporan migrasi dan hitungannya tetap di luar Git. Lihat juga [NOTICE](../../NOTICE) tentang asal kode adaptasi dan status izinnya.
+**Keputusan penggabungan disetujui.** Journal-scout menjadi produk utama dan kode pustaka masuk sebagai modul lokal. Koleksi pribadi tidak menjadi bagian repositori, paket distribusi, atau layanan hosted. Operator dapat memigrasikan koleksi miliknya sendiri ke pustaka lokal dengan panduan di [rencana migrasi](plans/paper-lib-migration.md); laporan migrasi dan hitungannya tetap di luar Git. [NOTICE](../../NOTICE) mencatat kontribusi Mahdy Arief dan asal adaptasi dari paper-lib. Pemegang hak mengizinkan distribusi kode dan tes adaptasi yang disertakan dalam journal-scout di bawah lisensi MIT.
 
 Lihat juga [desain penyimpanan dan chunking](07-library-storage.md) serta [registrasi PDF tanpa kewajiban DOI](08-pdf-registration.md).
 

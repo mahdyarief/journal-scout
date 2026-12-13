@@ -464,8 +464,7 @@ The legacy `paper` CLI can still read an old cache at `~/.cache/paper-lib`,
 but its GitHub PDF fallback is **off by default**: pass `--github` to `paper get`
 or `paper url`, or set `PAPER_LIB_GITHUB_FALLBACK=1`, only if you intend to contact
 `mahdyarief/paper-lib` on GitHub. Downloads send the PDF filename and may use
-`GITHUB_TOKEN` or credentials from `gh`. Local managed PDFs need no opt-in. See `NOTICE` for provenance and the
-publication hold on adapted paper-lib code.
+`GITHUB_TOKEN` or credentials from `gh`. Local managed PDFs need no opt-in.
 
 ## Objectives
 
@@ -492,7 +491,7 @@ Tests never call real `curl`; `tests/conftest.py` disables it.
 
 ## License
 
-MIT for the original journal-scout code. See `LICENSE` and `NOTICE` — adapted
-paper-lib portions have no explicit license or confirmed redistribution
-permission in this snapshot and are under a publication hold; do not
-redistribute them until permission is confirmed.
+Journal-scout uses the [MIT License](LICENSE). The rights holder authorized
+distribution under MIT of the code and tests adapted from paper-lib for
+journal-scout. This permission excludes the upstream repository and private
+collection data. See [NOTICE](NOTICE) for attribution and scope.

@@ -1,5 +1,5 @@
-Provenance and publication hold for adapted paper-lib code
-============================================================
+Provenance and license for adapted paper-lib code
+==================================================
 
 Adapted code
 ------------
@@ -10,23 +10,15 @@ source CLI and tests credits Mahdy Arief.
 
 License status
 --------------
-The reviewed source tree and CLI project metadata contain no explicit
-license for this code. Redistribution permission remains unconfirmed.
-The ``LICENSE`` file in this repository is the MIT license for the
-original journal-scout code. That MIT license does not, by itself,
-license the adapted paper-lib portions.
-
-Publication hold
-----------------
-Do not publish, distribute, or host the adapted paper-lib portions —
-including in a source distribution, a wheel, a container image, or a
-hosted service — until the author has granted explicit permission or a
-license that covers that distribution. Keep those portions in private,
-local use only until then.
+The rights holder confirmed ownership of the code and tests adapted from
+paper-lib and authorized their distribution as part of journal-scout
+under the MIT License in LICENSE. This authorization covers only those
+adaptations. It excludes the upstream paper-lib repository and private
+collection data.
 
 Private collection data
 -----------------------
 No personal paper collection, bibliography, catalog, index, model, or
 collection statistic from the source work is part of this repository or
 its distributions. Operator-run libraries stay outside Git and outside
-published artifacts; see ``docs/journal-scout/10-library-operations.md``.
+published artifacts. See ``docs/journal-scout/10-library-operations.md``.
