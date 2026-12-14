@@ -173,8 +173,9 @@ def _run():
     s.add_argument("query", nargs="?", help="pencarian cuplikan BM25")
     s.add_argument("--collection", help="batasi hasil pada proyek")
     s.add_argument("--doi")
-    s.add_argument("--nama")
-    s.add_argument("--kata-kunci")
+    s.add_argument("--nama", "--author", dest="nama", help="nama penulis")
+    s.add_argument("--kata-kunci", "--keyword", dest="kata_kunci",
+                   help="kata kunci judul/abstract")
     s.add_argument("--tahun", type=int)
     s.add_argument("--teks", help="cari metadata via FTS5")
     s.add_argument("--isi-pdf", help="cari isi PDF yang terekstrak")
@@ -184,6 +185,8 @@ def _run():
     s.add_argument("--hybrid", metavar="QUERY", help="gabungkan peringkat BM25 dan dense")
     s.add_argument("--dense-index", type=Path, help="lokasi indeks embedding lokal")
     s.add_argument("--model-dir", type=Path, help="direktori model embedding lokal")
+    s.add_argument("--ringkas", action="store_true",
+                   help="tampilkan kunci dan judul saja (metadata biasa; JSON tidak berubah)")
     s.add_argument("--limit", type=int, default=10)
     s.add_argument("--json", action="store_true", help="output JSON")
 
@@ -357,6 +360,9 @@ def _run():
         rows = paperlib.search(con, **filters, limit=a.limit, keys=keys)
         if a.json:
             print(json.dumps([dict(r) for r in rows], ensure_ascii=False, indent=2))
+        elif a.ringkas:
+            for r in rows:
+                print(f"{r['key']} | {str(r['title'] or '')[:75]}")
         else:
             for r in rows:
                 print(f"{r['key']} | {r['year'] or '-'} | {r['title']}")

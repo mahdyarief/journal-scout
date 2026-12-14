@@ -156,7 +156,10 @@ def search(con, *, doi=None, nama=None, kata_kunci=None, tahun=None,
     clause, args = _scope("p.key", keys)
     where = [clause]
     if doi:
-        norm = "".join(c for c in doi.lower() if c.isalnum())
+        ascii_doi = unicodedata.normalize("NFKD", doi).encode("ascii", "ignore").decode()
+        norm = re.sub("[^a-z0-9]", "", ascii_doi.lower())
+        if not norm:
+            return []
         where.append("p.doi_norm LIKE ?")
         args.append("%" + norm + "%")
     if nama:
