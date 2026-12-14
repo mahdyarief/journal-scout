@@ -22,6 +22,9 @@ export type LibraryCapabilities = {
   writable: boolean;
   max_pdf_bytes: number;
   max_identifiers: number;
+  network?: boolean;
+  activity?: boolean;
+  retry?: boolean;
 };
 
 export type LibraryPaperStatus = "pending" | "verified" | "needs_ocr" | "ready" | "review";
@@ -93,6 +96,8 @@ export type LibraryJobItem = {
   attempts: number;
   result: Record<string, unknown> | null;
   error: string | null;
+  error_code?: string | null;
+  retryable?: boolean;
 };
 
 export type LibraryJob = {
@@ -153,10 +158,10 @@ export async function libraryRequest<T>(
   path: string,
   init: RequestInit = {},
 ): Promise<T> {
-  if (!/^(\/(papers|jobs|capabilities|stats|uploads|search|projects|candidates))(\/|$|\?)/.test(path)) {
+  if (!/^(\/(papers|jobs|capabilities|stats|uploads|search|projects|candidates|activity))(\/|$|\?)/.test(path)) {
     throw new LibraryApiError(
       "invalid_request",
-      "Library path must start with /papers, /jobs, /capabilities, /stats, /uploads, /search, /projects or /candidates.",
+      "Library path must start with /papers, /jobs, /capabilities, /stats, /uploads, /search, /projects, /candidates or /activity.",
       0,
     );
   }

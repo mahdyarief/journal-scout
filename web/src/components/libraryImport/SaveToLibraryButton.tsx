@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { Button, Spinner } from "../ui";
 import {
@@ -39,6 +40,8 @@ export function SaveToLibraryButton({
   const [capabilities, setCapabilities] = useState<LibraryCapabilities | null>(null);
   const [state, setState] = useState<State>("idle");
   const [message, setMessage] = useState<string | null>(null);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const requestIdRef = useRef<string | null>(null);
   const normalized = normalizeIdentifier(identifier);
   const normalizedValue = normalized.kind === "invalid" ? "" : normalized.value;
@@ -78,7 +81,37 @@ export function SaveToLibraryButton({
   }, [normalizedValue, instanceKey]);
 
   if (normalized.kind === "invalid") return null;
-  if (!capabilities?.enabled || !capabilities.writable) return null;
+  if (!capabilities?.enabled) return null;
+
+  if (capabilities.network === false) {
+    const command = `josc-library transfer ${normalized.value} --server ${window.location.origin} --password-file <password-file>`;
+    return (
+      <span className={className}>
+        <span className="text-xs text-amber-800" role="status">
+          This private library is offline. Upload the PDF, or transfer it from your computer:
+        </span>{" "}
+        <code className="break-all font-mono text-xs">{command}</code>{" "}
+        <button
+          type="button"
+          className="text-xs text-primary hover:underline"
+          aria-label="Copy transfer command"
+          onClick={() => {
+            void navigator.clipboard.writeText(command).then(() => {
+              setCopied(true);
+              window.setTimeout(() => setCopied(false), 2000);
+            }).catch(() => undefined);
+          }}
+        >
+          {copied ? "Copied" : "Copy"}
+        </button>{" "}
+        <Link to="/library/imports" className="text-xs text-primary hover:underline">
+          Go to imports / upload
+        </Link>
+      </span>
+    );
+  }
+
+  if (!capabilities.writable) return null;
 
   async function save() {
     if (state === "saving" || state === "saved") return;
@@ -99,6 +132,7 @@ export function SaveToLibraryButton({
       }
       setState("saved");
       setMessage("Queued in My Library imports.");
+      setJobId(job.job_id);
       libraryChanged();
     } catch (exc) {
       setState("error");
@@ -111,6 +145,15 @@ export function SaveToLibraryButton({
       <span className={className} role="status">
         <span className="text-xs text-emerald-800">Saved to library queue</span>
         {message && <span className="ml-2 text-xs text-muted-foreground">{message}</span>}
+        {jobId && (
+          <Link
+            to="/library/activity"
+            search={{ trace: jobId }}
+            className="ml-2 text-xs text-primary hover:underline"
+          >
+            View trace
+          </Link>
+        )}
       </span>
     );
   }

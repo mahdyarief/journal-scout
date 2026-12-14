@@ -6,6 +6,7 @@ import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { cn, Button, Modal } from "./ui";
 import {
   GraphIcon,
+  ActivityIcon,
   HistoryIcon,
   ImportsIcon,
   LandscapeIcon,
@@ -31,6 +32,7 @@ const NAV = [
 const LIBRARY_NAV = [
   { to: "/library", label: "My Library", Icon: LibraryIcon },
   { to: "/library/imports", label: "Imports", Icon: ImportsIcon },
+  { to: "/library/activity", label: "Activity", Icon: ActivityIcon },
 ] as const;
 
 const COLLAPSE_KEY = "josc.sidebar.collapsed";

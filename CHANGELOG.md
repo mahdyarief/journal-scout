@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 Historical entries are reconstructed from the upstream commit history
 (`3ae2bcc` → `92ae1b7`), not from the development branch.
 
+## [Unreleased]
+
+### Added
+- Activity and debug logs: a private, redacted, bounded span store in
+  `<library root>/.activity/activity.db` (`src/josc/activity.py`) following
+  one Trace ID through search providers, uploads, the job queue, PDF
+  download/validation, ingest and E5 indexing. Readers open `mode=ro`
+  (rollback journal), retention is 7-30 days (default 14), and a read-only
+  web server never creates the store
+- Web UI Activity page (`/library/activity`): live trace list, status/stage
+  filters, 24 h error summary, trace detail tree with diagnosis hints, and
+  idempotent retry of failed items; Trace links and error codes on the
+  Imports page
+- HTTP endpoints under `/api/library/activity` (list, errors, detail,
+  `POST /api/library/jobs/{id}/retry`), `X-Trace-Id` on every
+  `/api/library/*` response, `network`/`activity`/`retry` capabilities,
+  and an ASGI access log plus uvicorn filter that strip query, IP and UA
+- `josc-library transfer` command for the offline private server
+  (loopback/HTTPS only, password from a private file)
+- MCP tools on the private stdio library server only:
+  `library_activity_recent`, `library_activity_trace`,
+  `library_activity_errors`, and `library_activity_retry` (write-enabled
+  servers only)
+- `docs/journal-scout/13-activity-logs.md`: what is logged and redacted,
+  Trace ID flow, Web UI and MCP usage, env vars, access control, offline
+  transfer and deployment notes
+
 ## [2.6.0] - 2026-11-24
 
 ### Added

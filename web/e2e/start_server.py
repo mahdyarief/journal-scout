@@ -1,6 +1,6 @@
 """Start Starlette on a private port with an explicit fixture root + request log.
 
-Args: ROOT MODE PORT DIST   (MODE: write|readonly|off)
+Args: ROOT MODE PORT DIST   (MODE: write|readonly|off|offline)
 Appends one line per /api/library request to $JOSC_W4_API_LOG so tests can
 prove local queries never reach a provider/archive/telemetry endpoint.
 """
@@ -10,9 +10,17 @@ import sys
 import time
 from pathlib import Path
 
+# The provider venv resolves josc via the calling checkout's venv site;
+# prefer this worktree's src so the server runs the code under test.
+_SRC = Path(__file__).resolve().parents[2] / "src"
+if _SRC.is_dir():
+    sys.path.insert(0, str(_SRC))
+
 root, mode, port, dist = sys.argv[1:5]
 os.environ["JOSC_WEB_LIBRARY_ROOT"] = root if mode != "off" else ""
-os.environ["JOSC_WEB_LIBRARY_WRITE"] = "1" if mode == "write" else "0"
+os.environ["JOSC_WEB_LIBRARY_WRITE"] = "1" if mode in ("write", "offline") else "0"
+if mode == "offline":
+    os.environ["JOSC_OFFLINE"] = "1"
 os.environ["JOSC_WEB_DIST"] = dist
 os.environ.pop("JOSC_LIBRARY_ROOT", None)
 os.environ.pop("JOSC_LIBRARY_RESEARCH_DB", None)

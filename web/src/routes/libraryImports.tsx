@@ -37,6 +37,7 @@ import {
   parseIdentifierList,
   requestIdsFor,
   pollJob,
+  retryLibraryJob,
   uploadPdf,
   type LibraryCapabilities,
   type LibraryJob,
@@ -608,6 +609,14 @@ export function LibraryImportsPage() {
                   </span>
                 </button>
                 <Chip>{job.status}</Chip>
+                <Link
+                  to="/library/activity"
+                  search={{ trace: job.job_id }}
+                  className="text-xs text-primary hover:underline"
+                  aria-label={`Trace for job ${job.job_id}`}
+                >
+                  Trace
+                </Link>
               </div>
             ))}
           </Card>
@@ -626,6 +635,38 @@ export function LibraryImportsPage() {
                 Cancel remaining queued items
               </Button>
             )}
+            <Link
+              to="/library/activity"
+              search={{ trace: selectedJob.job_id }}
+              className="btn text-primary"
+              data-variant="outline"
+              data-size="sm"
+            >
+              Trace
+            </Link>
+            {capabilities?.retry === true &&
+              (selectedJob.items ?? []).some((item) => item.retryable === true && item.status === "failed") && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => {
+                    setBusy(true);
+                    setError(null);
+                    void retryLibraryJob(selectedJob.job_id)
+                      .then(async (job) => {
+                        setSelectedJob(job);
+                        setNotice("Retry queued. Failed items are running again.");
+                        await refreshJobs();
+                        startPolling(job.job_id);
+                      })
+                      .catch((exc: unknown) => setError(exc instanceof Error ? exc.message : "Retry failed."))
+                      .finally(() => setBusy(false));
+                  }}
+                >
+                  {busy ? "Retrying…" : "Retry failed items"}
+                </Button>
+              )}
           </div>
           <p className="m-0 text-xs text-muted-foreground">
             {countsLine(selectedJob)}
@@ -656,6 +697,7 @@ export function LibraryImportsPage() {
                 {itemNeedsOcr(item) && <Chip variant="outline">needs OCR</Chip>}
                 {itemMetadataPending(item) && <Chip variant="outline">metadata pending</Chip>}
                 {resultLine(item) && <span className="text-muted-foreground">{resultLine(item)}</span>}
+                {item.error_code && <span className="font-mono text-red-800">{item.error_code}</span>}
                 {item.error && <span className="text-red-800">{item.error}</span>}
               </div>
             ))}

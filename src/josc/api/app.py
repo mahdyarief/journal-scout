@@ -13,7 +13,9 @@ Run with::
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import logging
 import os
+import time
 from pathlib import Path
 
 from starlette.applications import Starlette
@@ -62,11 +64,13 @@ from .search_routes import (
     search_author,
     searches,
 )
+from .personal_library_routes import _resolve_root, _writable
 from .personal_library_routes import routes as personal_library_routes
 from .personal_library_routes import resume_queued_jobs
 from .watch_routes import watch_delete, watch_feed, watches_list_create
 from starlette.types import ASGIApp, Receive, Send
 
+from .. import activity
 from ..watches import WatchStore
 from .state import _store, setup_state, teardown_state
 
@@ -92,6 +96,106 @@ class PrivateLibraryCorsStrip:
             await send(message)
 
         await self.app(scope, receive, send_no_cors)
+
+
+class LibraryAccessLogFilter(logging.Filter):
+    """Strip query strings and client addresses from uvicorn access logs."""
+
+    def filter(self, record):
+        try:
+            args = list(record.args or ())
+            if args:
+                args[0] = "-"
+                for index, value in enumerate(args):
+                    if isinstance(value, str) and "?" in value and "/" in value:
+                        args[index] = value.split("?", 1)[0]
+                        break
+                record.args = tuple(args)
+        except Exception:
+            pass
+        return True
+
+
+_access_logger = logging.getLogger("uvicorn.access")
+if not any(isinstance(f, LibraryAccessLogFilter) for f in _access_logger.filters):
+    _access_logger.addFilter(LibraryAccessLogFilter())
+
+
+def _route_shape(path: str) -> str:
+    parts = [p for p in (path or "").split("/") if p]
+    if len(parts) <= 3:
+        return "/".join(parts)
+    return "/".join(parts[:3] + ["{id}"] * (len(parts) - 3))
+
+
+class LibraryAccessLog:
+    """Record one privacy-safe http event per /api/library/* request.
+
+    Activity reader paths (/api/library/activity*) are never recorded:
+    the live page polls every 2 s and would log itself forever (R8a).
+    """
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        path = scope.get("path", "")
+        if (scope.get("type") != "http" or not path.startswith("/api/library/")
+                or path == "/api/library/activity"
+                or path.startswith("/api/library/activity/") ):
+            await self.app(scope, receive, send)
+            return
+        try:
+            root = _resolve_root()
+        except Exception:
+            root = None
+        if root is None:
+            await self.app(scope, receive, send)
+            return
+        status = 500
+        started = time.monotonic()
+        response_trace = None
+
+        async def send_with_trace(message):
+            nonlocal status, response_trace
+            if message["type"] == "http.response.start":
+                status = int(message.get("status", 500))
+                headers = list(message.get("headers", []))
+                # R8b: capture the handler's X-Trace-Id so the http event
+                # attaches to that trace instead of a fresh one.
+                for k, v in headers:
+                    if k.lower() == b"x-trace-id":
+                        response_trace = v.decode("latin-1", "ignore").strip() or None
+                        break
+                if not any(k.lower() == b"x-trace-id" for k, _v in headers):
+                    trace_id = activity.current_trace() or activity.new_trace()
+                    response_trace = trace_id
+                    headers.append((b"x-trace-id", trace_id.encode("latin-1")))
+                    message = dict(message)
+                    message["headers"] = headers
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_with_trace)
+        finally:
+            try:
+                # R5: a read-only web must never create/write .activity.
+                # The X-Trace-Id header above may still be sent.
+                if not _writable():
+                    return
+                duration_ms = round((time.monotonic() - started) * 1000.0, 3)
+                trace_id = (response_trace or activity.current_trace()
+                            or activity.new_trace())
+                with activity.bind(activity.store_for(root), trace_id):
+                    # Pass status via detail (not event's own status
+                    # kwarg) so the span status stays 'info' and the
+                    # HTTP code is recorded in the detail JSON.
+                    activity.event("http", method=scope.get("method", ""),
+                                   route=_route_shape(scope.get("path", "")),
+                                   http_status=status, status_code=status,
+                                   duration_ms=duration_ms)
+            except Exception:
+                pass
 
 _dist_env = os.getenv("JOSC_WEB_DIST")
 WEB_DIST = (
@@ -189,6 +293,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.add_middleware(PrivateLibraryCorsStrip)
+app.add_middleware(LibraryAccessLog)
 
 
 def start() -> None:

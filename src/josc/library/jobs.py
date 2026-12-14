@@ -19,8 +19,13 @@ import uuid
 
 import httpx
 
+from .. import activity
+
 MAX_BYTES = 100 * 1024 * 1024
 MAX_ATTEMPTS = 3
+OFFLINE_MESSAGE = ("This library has no network access. Transfer the PDF from a "
+                   "trusted client or upload it.")
+_UPLOADS_DIRNAME = "web-uploads"  # same relative location as personal_library_routes._uploads_dir
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS library_jobs(
     job_id TEXT PRIMARY KEY, request_id TEXT NOT NULL UNIQUE, digest TEXT NOT NULL,
@@ -36,6 +41,13 @@ CREATE INDEX IF NOT EXISTS library_items_pending ON library_items(state, next_tr
 """
 
 
+class _OfflineError(ValueError):
+    code = "offline"
+
+    def __init__(self):
+        super().__init__(OFFLINE_MESSAGE)
+
+
 def _db(root: Path):
     catalog = root / "pustaka.db"
     if catalog.is_symlink():
@@ -44,6 +56,15 @@ def _db(root: Path):
     db = sqlite3.connect(uri + "?mode=rw", uri=True, timeout=30)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys=ON")
+    return db
+
+
+def _ro_db(root: Path):
+    catalog = root / "pustaka.db"
+    if catalog.is_symlink():
+        raise ValueError("Unexpected catalog symlink")
+    db = sqlite3.connect(catalog.resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
+    db.row_factory = sqlite3.Row
     return db
 
 
@@ -119,11 +140,17 @@ def submit(root: Path, request_id: str, items: list[dict]) -> dict:
 
 
 def status(root: Path, job_id: str) -> dict:
-    """Never return local paths, signed URLs or provider exception details."""
-    with closing(_db(root)) as db:
+    """Never return local paths, signed URLs or provider exception details.
+
+    Opens the catalog read-only so status works on a read-only mount.
+    The error code for a failed item lives in the result column as
+    ``{"error_code": ...}``; it is exposed as ``error_code`` and the
+    item result stays None unless the item is done.
+    """
+    with closing(_ro_db(root)) as db:
         if not db.execute("SELECT 1 FROM sqlite_master WHERE name='library_items'").fetchone():
             raise ValueError("Unknown job")
-        rows = db.execute("SELECT ordinal,state,attempts,result,error FROM library_items "
+        rows = db.execute("SELECT ordinal,state,attempts,result,error,payload FROM library_items "
                           "WHERE job_id=? ORDER BY ordinal", (job_id,)).fetchall()
     if not rows:
         raise ValueError("Unknown job")
@@ -132,10 +159,24 @@ def status(root: Path, job_id: str) -> dict:
         state = "running" if counts["running"] else "queued"
     else:
         state = next(iter(counts)) if len(counts) == 1 else "partial"
-    return dict(job_id=job_id, status=state, counts=dict(counts),
-                items=[dict(ordinal=r["ordinal"], status=r["state"], attempts=r["attempts"],
-                            result=json.loads(r["result"]) if r["result"] else None,
-                            error=r["error"]) for r in rows])
+
+    def _item(r):
+        parsed = None
+        if r["result"]:
+            try:
+                parsed = json.loads(r["result"])
+            except ValueError:
+                parsed = None
+        if not isinstance(parsed, dict):
+            parsed = None
+        code = parsed.get("error_code") if parsed else None
+        result = parsed if (r["state"] == "done" and not (parsed and set(parsed) == {"error_code"})) else None
+        return dict(ordinal=r["ordinal"], status=r["state"], attempts=r["attempts"],
+                    result=result, error=r["error"], error_code=code,
+                    retryable=_retryable(root, job_id, r["ordinal"], r["state"], r["payload"]))
+
+    return dict(trace_id=job_id, job_id=job_id, status=state, counts=dict(counts),
+                items=[_item(r) for r in rows])
 
 
 def cancel(root: Path, job_id: str) -> dict:
@@ -147,8 +188,67 @@ def cancel(root: Path, job_id: str) -> dict:
     return status(root, job_id)
 
 
+def retry(root: Path, job_id: str) -> dict:
+    """Requeue failed items that still hold a payload (and staged file, if any)."""
+    with closing(_db(root)) as db:
+        rows = db.execute(
+            "SELECT ordinal,state,payload FROM library_items WHERE job_id=? ORDER BY ordinal",
+            (job_id,)).fetchall()
+        if not rows:
+            raise ValueError("Unknown job")
+        with db:
+            for row in rows:
+                if _retryable(root, job_id, row["ordinal"], row["state"], row["payload"]):
+                    db.execute("UPDATE library_items SET state='queued', attempts=0, "
+                               "next_try=0, error=NULL, result=NULL "
+                               "WHERE job_id=? AND ordinal=? AND state='failed'",
+                               (job_id, row["ordinal"]))
+    return status(root, job_id)
+
+
+class _NetworkUnavailable(OSError):
+    code = "network_unavailable"
+
+
+def _is_offline() -> bool:
+    return os.environ.get("JOSC_OFFLINE", "").strip() == "1"
+
+
+def _in_uploads(root: Path, value) -> bool:
+    try:
+        path = Path(str(value))
+        if not path.is_absolute():
+            return False
+        uploads = (Path(root) / _UPLOADS_DIRNAME).resolve()
+        return path.resolve().is_relative_to(uploads)
+    except OSError:
+        return False
+
+
+def _retryable(root: Path, job_id: str, ordinal, state, payload) -> bool:
+    if state != "failed" or not payload:
+        return False
+    try:
+        item = json.loads(payload)
+    except (TypeError, ValueError):
+        return False
+    if not isinstance(item, dict):
+        return False
+    if "download_sha256" in item:
+        return False  # staged bytes are deleted on final failure (R2)
+    if "identifier" in item:
+        return True
+    if "path" in item:
+        source = Path(item["path"])
+        return _in_uploads(root, item["path"]) and source.is_file() and not source.is_symlink()
+    return False
+
+
 def _public_ip(host: str) -> str:
-    records = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    try:
+        records = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise _NetworkUnavailable(OFFLINE_MESSAGE) from exc
     if not records:
         raise OSError("No addresses")
     for _, _, _, _, address in records:
@@ -195,10 +295,21 @@ def _download(value: str, path: Path):
     raise ValueError("Too many redirects")
 
 
+def _host_of(value: str) -> str:
+    try:
+        return _url(value).host or ""
+    except ValueError:
+        return ""
+
+
 def _process(db, root: Path, row, staged: Path) -> dict:
     from .ingest import ingest
 
     item = json.loads(row["payload"])
+    if _is_offline() and ("identifier" in item or "url" in item):
+        # Fail fast, before any resolve or download attempt; _execute treats
+        # this ValueError subclass as non-retryable via its code/message.
+        raise _OfflineError()
     if "path" in item:
         pdf = Path(item["path"])
     elif "download_sha256" in item:
@@ -208,22 +319,26 @@ def _process(db, root: Path, row, staged: Path) -> dict:
     else:
         if "identifier" in item:
             from .acquisition import resolve
-            item = resolve(item)
+            with activity.span("resolve_doi"):
+                item = resolve(item)
         with tempfile.TemporaryDirectory(dir=root, prefix=".incoming-") as folder:
             temp = Path(folder) / "source.pdf"
-            _download(item["url"], temp)
+            with activity.span("download_pdf", host=_host_of(item["url"])) as _dl:
+                _download(item["url"], temp)
+                _dl.detail["bytes"] = temp.stat().st_size
             digest = hashlib.sha256()
-            with temp.open("rb") as stream:
-                for block in iter(lambda: stream.read(1024 * 1024), b""):
-                    digest.update(block)
-                os.fsync(stream.fileno())
-            # Only an unpublished transfer for the very same job can be replaced.
-            os.replace(temp, staged)
-            folder_fd = os.open(root, os.O_DIRECTORY | os.O_RDONLY)
-            try:
-                os.fsync(folder_fd)
-            finally:
-                os.close(folder_fd)
+            with activity.span("validate_pdf"):
+                with temp.open("rb") as stream:
+                    for block in iter(lambda: stream.read(1024 * 1024), b""):
+                        digest.update(block)
+                    os.fsync(stream.fileno())
+                # Only an unpublished transfer for the very same job can be replaced.
+                os.replace(temp, staged)
+                folder_fd = os.open(root, os.O_DIRECTORY | os.O_RDONLY)
+                try:
+                    os.fsync(folder_fd)
+                finally:
+                    os.close(folder_fd)
         item = dict(download_sha256=digest.hexdigest(), alias=item["alias"],
                     metadata=item.get("metadata", {}))
         with db:
@@ -234,22 +349,106 @@ def _process(db, root: Path, row, staged: Path) -> dict:
     expected = item.get("expected_sha256") or item.get("download_sha256")
     if expected:
         metadata["_expected_sha256"] = expected
-    return ingest(root, pdf, alias=item["alias"], metadata=metadata)
+    with activity.span("ingest"):
+        return ingest(root, pdf, alias=item["alias"], metadata=metadata)
+
+
+def _error_code_for(exc: Exception, message: str) -> str:
+    # R10: a code recorded by an inner activity span wins (most specific).
+    recorded = getattr(exc, "_activity_code", None)
+    if isinstance(recorded, str) and recorded:
+        return recorded
+    if isinstance(exc, _OfflineError):
+        return "offline"
+    if isinstance(exc, _NetworkUnavailable):
+        return "network_unavailable"
+    code = getattr(exc, "code", None)
+    if isinstance(code, str) and code:
+        return code
+    low = message.lower()
+    if "no open pdf" in low:
+        return "no_open_pdf"
+    if "paper not found" in low:
+        return "paper_not_found"
+    if "provider gave an html page" in low or "missing pdf signature" in low:
+        return "not_pdf"
+    if "download refused" in low:
+        return "download_refused"
+    if "too large" in low or "exceeds 100 mib" in low:
+        return "too_large"
+    if "sha-256 differs" in low:
+        return "sha_mismatch"
+    if "timed out" in low or "timeout" in low:
+        return "timeout"
+    if "transient upstream" in low:
+        return "http_5xx"
+    if isinstance(exc, OSError) and "no addresses" in low:
+        return "network_unavailable"
+    return "processing_error"
+
+
+def _keep_payload(root: Path, db, row, state: str) -> str:
+    """Payload to keep after a non-queued outcome (final failure keeps some).
+
+    Reads the live payload row: a downloaded item has already been rewritten
+    to its staged form (download_sha256) inside _process.
+
+    Identifier and existing web-uploads payloads survive so retry() can
+    re-run them. Staged (download_sha256) payloads never survive a final
+    failure: the staged file is deleted, so the item is not retryable.
+    """
+    if state == "queued":
+        return row["payload"]
+    if state != "failed":
+        return ""
+    payload = row["payload"]
+    try:
+        live = db.execute("SELECT payload FROM library_items WHERE job_id=? AND ordinal=?",
+                          (row["job_id"], row["ordinal"])).fetchone()
+        if live and live["payload"]:
+            payload = live["payload"]
+    except sqlite3.Error:
+        pass
+    try:
+        item = json.loads(payload)
+    except (TypeError, ValueError):
+        return ""
+    if not isinstance(item, dict):
+        return ""
+    if "download_sha256" in item:
+        return ""
+    if "identifier" in item:
+        return payload
+    if "path" in item and _in_uploads(root, item["path"]):
+        source = Path(item["path"])
+        if source.is_file() and not source.is_symlink():
+            return payload
+    return ""
 
 
 def _execute(db, root, row):
     key = row["job_id"], row["ordinal"]
     staged = root / f".acquire-{row['job_id']}-{row['ordinal']}.pdf"
-    result = error = None
+    result = error = error_code = None
     retry_at = 0
+    state = "failed"
     try:
-        output = _process(db, root, row, staged)
-        public = ("paper_key", "status", "chunks", "duplicate", "metadata_pending", "pdf_sha256")
-        result = json.dumps({k: output[k] for k in public if k in output})
-        state = "done"
-    except (httpx.TransportError, OSError, RuntimeError, sqlite3.OperationalError):
+        with activity.bind(activity.store_for(root), row["job_id"]), activity.span(
+                "library_item", ordinal=row["ordinal"]) as item_span:
+            try:
+                output = _process(db, root, row, staged)
+            except BaseException as exc:
+                item_span.error_code = _error_code_for(exc, str(exc))
+                raise
+            public = ("paper_key", "status", "chunks", "duplicate", "metadata_pending", "pdf_sha256")
+            result = json.dumps({k: output[k] for k in public if k in output})
+            state = "done"
+    except (socket.gaierror, _NetworkUnavailable):
+        state, error, error_code = "failed", OFFLINE_MESSAGE, "network_unavailable"
+    except (httpx.TransportError, OSError, RuntimeError, sqlite3.OperationalError) as exc:
         state = "failed"
         error = "Download or processing unavailable"
+        error_code = _error_code_for(exc, str(exc))
         if row["attempts"] + 1 < MAX_ATTEMPTS:
             state = "queued"
             retry_at = time.time() + 2 ** row["attempts"]
@@ -257,23 +456,33 @@ def _execute(db, root, row):
         # Fixed public strings only: raw messages can embed URLs/signatures
         # and must never reach job status (see test_download_failure_*).
         msg = str(exc)
-        if "Missing PDF signature" in msg or "HTML page, not a PDF" in msg:
-            error = "Provider gave an HTML page, not a PDF"
+        if isinstance(exc, _OfflineError) or getattr(exc, "code", None) == "offline":
+            error, error_code = OFFLINE_MESSAGE, "offline"
+        elif "Missing PDF signature" in msg or "HTML page, not a PDF" in msg:
+            error, error_code = "Provider gave an HTML page, not a PDF", "not_pdf"
         elif "No open PDF available" in msg:
-            error = "No open PDF available"
+            error, error_code = "No open PDF available", "no_open_pdf"
         elif "Paper not found" in msg:
-            error = "Paper not found"
+            error, error_code = "Paper not found", "paper_not_found"
         elif "Download refused" in msg:
-            error = "Download refused"
+            error, error_code = "Download refused", "download_refused"
+        elif "too large" in msg.lower() or "exceeds 100 MiB" in msg:
+            error, error_code = "Invalid source or document", "too_large"
+        elif "SHA-256 differs" in msg:
+            error, error_code = "Invalid source or document", "sha_mismatch"
         else:
-            error = "Invalid source or document"
+            error, error_code = "Invalid source or document", _error_code_for(exc, msg)
         state = "failed"
-    except Exception:
-        state, error = "failed", "Processing error"
+    except Exception as exc:
+        state, error, error_code = "failed", "Processing error", _error_code_for(exc, str(exc))
+    final_payload = _keep_payload(root, db, row, state)
+    stored_result = result
+    if error_code:
+        stored_result = json.dumps({"error_code": error_code})
     with db:
-        db.execute("UPDATE library_items SET state=?,result=?,error=?,next_try=?,"
-                   "payload=CASE WHEN ?='queued' THEN payload ELSE '' END "
-                   "WHERE job_id=? AND ordinal=?", (state, result, error, retry_at, state, *key))
+        db.execute("UPDATE library_items SET state=?,result=?,error=?,next_try=?,payload=? "
+                   "WHERE job_id=? AND ordinal=?", (state, stored_result, error,
+                                                     retry_at, final_payload, *key))
     if state != "queued":
         staged.unlink(missing_ok=True)
 
@@ -315,7 +524,13 @@ def run(root: Path):
                 check_index = False
                 try:
                     if indexing.state(root) in ("missing", "stale"):
-                        indexing.refresh(root)
+                        with activity.bind(activity.store_for(root), activity.new_trace()), activity.span(
+                                "e5_embedding") as _emb:
+                            try:
+                                indexing.refresh(root)
+                            except Exception:
+                                _emb.error_code = "index_failed"
+                                raise
                 except (OSError, ValueError, RuntimeError, ImportError, sqlite3.Error):
                     # The status tool exposes dense readiness separately from BM25.
                     pass

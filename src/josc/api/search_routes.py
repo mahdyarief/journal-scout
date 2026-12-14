@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, Response
 
+from .. import activity
 from .. import aggregator
 from ..providers import provider_names
 from . import history
@@ -102,33 +103,77 @@ async def search(request: Request) -> JSONResponse:
            tech_only, sources, offset, author, venue, affiliation, issn, orcid,
            doi, sort, order, topic)
     offline = _flag(request, "offline")
+    # Bind an activity trace only when a web library root is configured.
+    # With no store configured nothing is logged and the public shape is
+    # unchanged.
     try:
-        payload = await _cached(
-            key,
-            lambda: aggregator.search_all(
-                _providers(),
-                query,
-                limit_per_source=limit_per_source,
-                year_from=year_from,
-                year_to=year_to,
-                tech_only=tech_only,
-                sources=sources,
-                offset=offset,
-                author=author,
-                venue=venue,
-                affiliation=affiliation,
-                issn=issn,
-                orcid=orcid,
-                doi=doi,
-                sort=sort,
-                order=order,
-                topic=topic,
-                conditions=conditions,
-            ),
-            offline=offline,
-        )
+        from .personal_library_routes import _resolve_root, _writable
+
+        root = _resolve_root()
+        # R5: read-only web never writes .activity (trace header may be sent).
+        if root is not None and not _writable():
+            trace_id = activity.new_trace()
+            root = None
+        elif root is not None:
+            trace_id = activity.new_trace()
+        else:
+            trace_id = None
+    except Exception:
+        root = None
+        trace_id = None
+
+    async def _run_search():
+        if root is None:
+            return await _cached(
+                key,
+                lambda: aggregator.search_all(
+                    _providers(), query, limit_per_source=limit_per_source,
+                    year_from=year_from, year_to=year_to, tech_only=tech_only,
+                    sources=sources, offset=offset, author=author, venue=venue,
+                    affiliation=affiliation, issn=issn, orcid=orcid, doi=doi,
+                    sort=sort, order=order, topic=topic, conditions=conditions),
+                offline=offline)
+        with activity.bind(activity.store_for(root), trace_id):
+            with activity.span(
+                "search",
+                query_digest=activity.query_digest(query),
+                sources=list(sources) if sources else [p.name for p in _providers()],
+            ) as handle:
+                payload = await _cached(
+                    key,
+                    lambda: aggregator.search_all(
+                        _providers(),
+                        query,
+                        limit_per_source=limit_per_source,
+                        year_from=year_from,
+                        year_to=year_to,
+                        tech_only=tech_only,
+                        sources=sources,
+                        offset=offset,
+                        author=author,
+                        venue=venue,
+                        affiliation=affiliation,
+                        issn=issn,
+                        orcid=orcid,
+                        doi=doi,
+                        sort=sort,
+                        order=order,
+                        topic=topic,
+                        conditions=conditions,
+                    ),
+                    offline=offline,
+                )
+                handle.detail["result_count"] = len(payload.get("results") or [])
+                handle.detail["count"] = len(payload.get("results") or [])
+                return payload
+
+    try:
+        payload = await _run_search()
     except Exception as exc:  # noqa: BLE001 - surfaced as a JSON error to the UI
-        return _error(exc)
+        response = _error(exc)
+        if trace_id:
+            response.headers["X-Trace-Id"] = trace_id
+        return response
     if not offline:
         filters = {"author": author, "venue": venue,
                    "affiliation": affiliation, "issn": issn,
@@ -159,7 +204,10 @@ async def search(request: Request) -> JSONResponse:
             payload=payload,
             fingerprint=fingerprint,
         )
-    return JSONResponse(payload)
+    response = JSONResponse(payload)
+    if trace_id:
+        response.headers["X-Trace-Id"] = trace_id
+    return response
 
 
 async def landscape(request: Request) -> JSONResponse:

@@ -6,10 +6,16 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import sys
+import tempfile
+from urllib.parse import urlparse
 
-from . import indexing, jobs, migrate, schema
+import httpx
+
+from .. import activity
+from . import acquisition, indexing, jobs, migrate, schema
 from .paper_mcp import open_catalog
 
 
@@ -86,6 +92,139 @@ def export(root, dest):
     return dict(exported=len(entries), pending=len(rows)-len(entries))
 
 
+def _transfer_base(server):
+    parts = urlparse(server or "")
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        raise ValueError("server must be an https URL or a loopback http URL")
+    if parts.username or parts.password or parts.query or parts.fragment:
+        raise ValueError("server URL must not contain credentials, query or fragment")
+    if parts.path not in ("", "/"):
+        raise ValueError("server URL must have no path")
+    if parts.scheme == "http" and parts.hostname not in ("127.0.0.1", "localhost", "::1"):
+        raise ValueError("refusing non-loopback http server; use https or a loopback URL")
+    return (parts.scheme + "://" + parts.netloc).rstrip("/")
+
+
+def _read_password(path):
+    target = Path(path)
+    if target.is_symlink():
+        raise ValueError("password file must not be a symlink")
+    mode = target.stat().st_mode
+    if mode & 0o077:
+        raise ValueError("password file is group/world readable; refusing to use it")
+    password = target.read_text(encoding="utf-8").rstrip("\r\n")
+    if not password:
+        raise ValueError("password file is empty")
+    return password
+
+
+def _safe_filename(name):
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "-", str(name or "paper")).strip("-._")
+    cleaned = cleaned[:120].strip("-._") or "paper"
+    if not cleaned.lower().endswith(".pdf"):
+        cleaned += ".pdf"
+    return cleaned
+
+
+def _check_transfer_status(response):
+    code = response.status_code
+    if code < 400:
+        return
+    if code == 401:
+        raise RuntimeError("server returned 401 (authentication failed)")
+    if code == 403:
+        raise RuntimeError("server returned 403 (forbidden)")
+    if code == 413:
+        raise RuntimeError("server returned 413 (file too large)")
+    if code == 415:
+        raise RuntimeError("server returned 415 (not a valid PDF)")
+    raise RuntimeError(f"server returned {code}")
+
+
+def transfer(identifier=None, *, file=None, server=None, password_file=None,
+             user="owner", transport=None):
+    if bool(identifier) == bool(file):
+        raise ValueError("give either an identifier or --file, not both or neither")
+    base = _transfer_base(server)
+    password = _read_password(password_file)
+    trace_id = activity.new_trace()
+    if identifier:
+        safe_name = _safe_filename(identifier)
+        try:
+            resolved = acquisition.resolve({"identifier": identifier, "alias": safe_name})
+        except ValueError as exc:
+            message = str(exc)
+            if "No open PDF" in message:
+                raise ValueError("no open-access PDF available for this identifier") from None
+            if "HTML" in message:
+                raise ValueError("provider returned an HTML page, not a PDF") from None
+            if "Paper not found" in message:
+                raise ValueError("paper not found") from None
+            raise ValueError("could not resolve this identifier to an open PDF") from None
+        except RuntimeError:
+            raise RuntimeError("provider lookup failed") from None
+        url = resolved.get("url") if isinstance(resolved, dict) else None
+        if not url:
+            raise ValueError("no open-access PDF available for this identifier")
+        try:
+            with tempfile.TemporaryDirectory(prefix="josc-transfer-") as tmp:
+                dest = Path(tmp) / "paper.pdf"
+                jobs._download(url, dest)
+                data = dest.read_bytes()
+        except ValueError as exc:
+            if "large" in str(exc).lower():
+                raise ValueError("file too large") from None
+            raise ValueError("download failed") from None
+        except (RuntimeError, TimeoutError, OSError):
+            raise RuntimeError("download failed") from None
+        filename = safe_name
+    else:
+        data = Path(file).read_bytes()
+        filename = _safe_filename(Path(file).name)
+    if len(data) > jobs.MAX_BYTES:
+        raise ValueError("file too large")
+    if not data.startswith(b"%PDF-"):
+        raise ValueError("not a valid PDF (HTML landing page or corrupt file)")
+    sha = hashlib.sha256(data).hexdigest()
+    headers = {"X-Library-Request": "1", "X-Trace-Id": trace_id}
+    with httpx.Client(trust_env=False, transport=transport, timeout=30.0) as client:
+        try:
+            upload = client.post(
+                base + "/api/library/uploads", content=data,
+                headers={**headers, "Content-Type": "application/pdf",
+                         "X-Filename": filename},
+                auth=(user, password))
+        except httpx.HTTPError:
+            raise RuntimeError("server unreachable") from None
+        _check_transfer_status(upload)
+        try:
+            upload_id = upload.json()["upload_id"]
+        except Exception:
+            raise RuntimeError("server returned an unexpected response") from None
+        try:
+            job = client.post(
+                base + "/api/library/jobs",
+                json={"request_id": "transfer-" + sha[:32],
+                      "upload_ids": [upload_id]},
+                headers=headers, auth=(user, password))
+        except httpx.HTTPError:
+            raise RuntimeError("server unreachable") from None
+        # R11: this request_id (the file hash) already created a job, but
+        # with a different upload_id, so the server answers 409 conflict.
+        # The transfer already happened: report success, exit 0.
+        if job.status_code == 409:
+            return {"job_id": None, "status": "already_transferred",
+                    "trace_id": trace_id,
+                    "note": "Already transferred. Check the Activity page or retry there."}
+        _check_transfer_status(job)
+        try:
+            payload = job.json()
+        except Exception:
+            raise RuntimeError("server returned an unexpected response") from None
+    return {"job_id": payload.get("job_id"), "trace_id": trace_id,
+            "status": payload.get("status")}
+
+
 def main():
     default = os.environ.get("JOSC_LIBRARY_ROOT") or Path.home()/".local/share/journal-scout/library"
     parser = argparse.ArgumentParser(prog="josc-library", description=__doc__)
@@ -107,6 +246,12 @@ def main():
     commands.add_parser("index", help="Refresh the optional E5 index")
     for name in ("status", "cancel"):
         commands.add_parser(name).add_argument("job_id")
+    tr = commands.add_parser("transfer", help="Send an open PDF to the trusted web library server")
+    tr.add_argument("identifier", nargs="?")
+    tr.add_argument("--file", type=Path)
+    tr.add_argument("--server", required=True)
+    tr.add_argument("--password-file", type=Path, required=True)
+    tr.add_argument("--user", default="owner")
     args = parser.parse_args()
     root = args.root.expanduser().absolute()
     actions = {
@@ -121,6 +266,8 @@ def main():
         "status": lambda: jobs.status(root, args.job_id),
         "cancel": lambda: jobs.cancel(root, args.job_id),
         "export": lambda: export(root, args.path),
+        "transfer": lambda: transfer(args.identifier, file=args.file, server=args.server,
+                                     password_file=args.password_file, user=args.user),
     }
     os.umask(0o077)
     try:

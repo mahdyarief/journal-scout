@@ -32,6 +32,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
+from .. import activity
 from ..library import jobs as library_jobs
 from ..library.paper_mcp import open_catalog
 
@@ -87,9 +88,13 @@ def _root() -> object:
 def _capabilities_payload(enabled: bool) -> dict:
     if not enabled:
         return {"enabled": False, "writable": False,
-                "max_pdf_bytes": 0, "max_identifiers": 0}
-    return {"enabled": True, "writable": _writable(),
-            "max_pdf_bytes": MAX_PDF_BYTES, "max_identifiers": MAX_IDENTIFIERS}
+                "max_pdf_bytes": 0, "max_identifiers": 0,
+                "network": False, "activity": False, "retry": False}
+    writable = _writable()
+    return {"enabled": True, "writable": writable,
+            "max_pdf_bytes": MAX_PDF_BYTES, "max_identifiers": MAX_IDENTIFIERS,
+            "network": os.environ.get("JOSC_OFFLINE") != "1",
+            "activity": True, "retry": writable}
 
 
 class _ApiError(Exception):
@@ -108,17 +113,22 @@ def _disabled() -> _ApiError:
     return _err("disabled", "Private library is not enabled.", 404)
 
 
-def _fail_open(exc: Exception) -> JSONResponse:
+def _fail_open(exc: Exception, trace_id: str | None = None) -> JSONResponse:
     if isinstance(exc, _ApiError):
         body = {"code": exc.code, "error": exc.message}
-        return _json(body, status=exc.status)
+        return _json(body, status=exc.status, trace_id=trace_id)
     return _json({"code": "internal_error", "error": "Local library request failed."},
-                 status=500)
+                 status=500, trace_id=trace_id)
 
 
-def _json(payload, status: int = 200) -> JSONResponse:
+def _json(payload, status: int = 200, trace_id: str | None = None) -> JSONResponse:
     resp = JSONResponse(payload, status_code=status)
     resp.headers["Cache-Control"] = "no-store"
+    if trace_id is None:
+        trace_id = activity.current_trace()
+    if trace_id is None:
+        trace_id = activity.new_trace()
+    resp.headers["X-Trace-Id"] = trace_id
     return resp
 
 
@@ -643,10 +653,37 @@ def _job_view(status: dict, root) -> dict:
             "attempts": it["attempts"],
             "result": it.get("result"),
             "error": it.get("error"),
+            "error_code": it.get("error_code"),
+            "retryable": bool(it.get("retryable", False)),
         } for it in status.get("items", [])],
         "dense_index": _dense_state(root),
     }
     return view
+
+
+def _size_bucket(size: int) -> str:
+    for limit, label in ((1024, "0-1k"), (10240, "1-10k"), (102400, "10-100k"),
+                         (1048576, "100k-1m"), (10485760, "1-10m"),
+                         (104857600, "10-100m")):
+        if size <= limit:
+            return label
+    return ">100m"
+
+
+def _client_trace(request: Request) -> str | None:
+    value = (request.headers.get("x-trace-id") or "").strip().lower()
+    return value if activity.valid_trace(value) else None
+
+
+def _activity_store(root) -> Path:
+    return activity.store_for(root)
+
+
+def _trace_for_response(root) -> str:
+    incoming = activity.current_trace()
+    if incoming and activity.valid_trace(incoming):
+        return incoming
+    return activity.new_trace()
 
 
 def _job_created(root, job_id: str):
@@ -674,9 +711,9 @@ def _result_status_code(status_value: str, created: bool) -> int:
 async def capabilities(request: Request) -> JSONResponse:
     try:
         _guard(request)
-        return _json(_capabilities_payload(_root() is not None))
+        return _json(_capabilities_payload(_root() is not None), trace_id=_trace_for_response(_root()))
     except Exception as exc:  # noqa: BLE001
-        return _fail_open(exc)
+        return _fail_open(exc, trace_id=_trace_for_response(_root()))
 
 
 def _require_root():
@@ -779,6 +816,7 @@ def _is_pdf_bytes(head: bytes) -> bool:
 
 
 async def upload(request: Request) -> JSONResponse:
+    trace_id = activity.new_trace()
     try:
         _guard(request)
         root = _require_root()
@@ -846,10 +884,43 @@ async def upload(request: Request) -> JSONResponse:
                 return duplicate
 
         duplicate = await asyncio.to_thread(_finish)
+        # Span upload; filename never reaches the log (alias can be sensitive).
+        # No empty validate_pdf child: the signature check above is real
+        # work inside this handler and is not wrapped in a placeholder span.
+        def _record_upload() -> None:
+            # R5: read-only web never writes .activity (uploads are refused
+            # read-only anyway; gate here too so no path can create it).
+            if not _writable():
+                return
+            with activity.bind(_activity_store(root), trace_id):
+                with activity.span("upload", size_bucket=_size_bucket(size),
+                                   duplicate=bool(duplicate), bytes=size) as _up:
+                    _up.detail["duplicate"] = bool(duplicate)
+        await asyncio.to_thread(_record_upload)
         return _json({"upload_id": upload_id, "alias": alias,
-                      "duplicate": duplicate, "expires_at": expires_iso}, status=201)
+                      "duplicate": duplicate, "expires_at": expires_iso}, status=201,
+                     trace_id=trace_id)
     except Exception as exc:  # noqa: BLE001
-        return _fail_open(exc)
+        # R12: rejected uploads are logged as upload spans with an error code
+        # (415 not_pdf, 413 too_large). Never the filename or body.
+        try:
+            root = _root()
+            if root is not None and _writable() and isinstance(exc, _ApiError):
+                code = {415: "not_pdf", 413: "too_large"}.get(exc.status)
+                if code:
+                    status_code = exc.status
+
+                    def _record_failed() -> None:
+                        with activity.bind(_activity_store(root), trace_id):
+                            with activity.span("upload") as _up:
+                                _up.error_code = code
+                                _up.detail["http_status"] = status_code
+                                _up.detail["status_code"] = status_code
+                                _up.detail["error_code"] = code
+                    await asyncio.to_thread(_record_failed)
+        except Exception:  # noqa: BLE001 - logging must never break the response
+            pass
+        return _fail_open(exc, trace_id=trace_id)
 
 
 def _validate_identifier(value) -> str:
@@ -1005,9 +1076,27 @@ async def create_job(request: Request) -> JSONResponse:
                            f"upload_ids must contain 1-{MAX_UPLOADS_PER_JOB} items.", 400)
             if not all(isinstance(u, str) and re.fullmatch(r"[0-9a-f]{32}", u) for u in upload_ids):
                 raise _err("invalid_request", "upload_ids must be upload identifiers.", 400)
+        identifiers_validated = identifiers
+        client_trace = _client_trace(request)
+        ident_count = len(identifiers_validated) if identifiers_validated is not None else 0
+        upload_count = len(upload_ids) if upload_ids is not None else 0
         view, created_now = await asyncio.to_thread(
             _create_job, root, request_id.strip(), identifiers, upload_ids)
-        return _json(view, status=202 if created_now else 200)
+        job_id = view.get("job_id") or ""
+        trace_id = job_id if activity.valid_trace(job_id) else activity.new_trace()
+        def _record_job() -> None:
+            if not _writable():
+                return
+            with activity.bind(_activity_store(root), trace_id):
+                with activity.span("save_to_library",
+                                   identifiers=ident_count, uploads=upload_count,
+                                   identifier_count=ident_count, upload_count=upload_count,
+                                   job_id=job_id):
+                    pass
+                if client_trace:
+                    activity.event("client_trace", client_trace=client_trace, job_id=job_id)
+        await asyncio.to_thread(_record_job)
+        return _json(view, status=202 if created_now else 200, trace_id=trace_id)
     except Exception as exc:  # noqa: BLE001
         return _fail_open(exc)
 
@@ -1117,6 +1206,109 @@ async def cancel_job(request: Request) -> JSONResponse:
         return _fail_open(exc)
 
 
+async def retry_job(request: Request) -> JSONResponse:
+    try:
+        _guard(request)
+        root = _require_root()
+        _guard_mutation(request, writable=_writable())
+        job_id = request.path_params.get("job_id", "")
+        if not _JOB_ID_RE.match(job_id or ""):
+            raise _err("invalid_request", "Invalid job identifier.", 400)
+
+        def run() -> dict:
+            try:
+                status = library_jobs.retry(root, job_id)
+            except ValueError as exc:
+                if "Unknown job" in str(exc):
+                    raise _err("not_found", "Job not found.", 404) from None
+                raise _err("invalid_request", "Invalid job identifier.", 400) from None
+            view = _job_view(status, root)
+            created = _job_created(root, job_id)
+            view["created"] = created if created is not None else 0
+            return view
+
+        view = await asyncio.to_thread(run)
+        _kick_worker(root)
+        return _json(view, trace_id=job_id)
+    except Exception as exc:  # noqa: BLE001
+        return _fail_open(exc)
+
+
+def _activity_recent(root, limit, status_filter, name, since):
+    return activity.recent(_activity_store(root), limit=limit, status=status_filter,
+                           name=name, since=since)
+
+
+def _activity_errors(root, hours):
+    return activity.errors(_activity_store(root), hours=hours)
+
+
+def _activity_trace(root, trace_id):
+    return activity.trace(_activity_store(root), trace_id)
+
+
+async def activity_recent(request: Request) -> JSONResponse:
+    try:
+        _guard(request)
+        root = _require_root()
+        raw_limit = request.query_params.get("limit", "50")
+        try:
+            limit = int(raw_limit)
+        except (TypeError, ValueError):
+            raise _err("invalid_request", "limit must be an integer.", 400) from None
+        if not 1 <= limit <= 1000:
+            raise _err("invalid_request", "limit must be between 1 and 1000.", 400)
+        status_filter = request.query_params.get("status") or None
+        if status_filter is not None and status_filter not in ("info", "success", "running", "error"):
+            raise _err("invalid_request", "status must be info, success, running or error.", 400)
+        name = (request.query_params.get("name") or "").strip() or None
+        if name is not None and len(name) > 128:
+            raise _err("invalid_request", "name is too long.", 400)
+        since_raw = request.query_params.get("since")
+        since = None
+        if since_raw is not None and str(since_raw) != "":
+            try:
+                since = float(since_raw)
+            except (TypeError, ValueError):
+                raise _err("invalid_request", "since must be a Unix timestamp.", 400) from None
+        traces = await asyncio.to_thread(_activity_recent, root, limit, status_filter, name, since)
+        return _json({"traces": traces})
+    except Exception as exc:  # noqa: BLE001
+        return _fail_open(exc)
+
+
+async def activity_errors(request: Request) -> JSONResponse:
+    try:
+        _guard(request)
+        root = _require_root()
+        raw_hours = request.query_params.get("hours", "24")
+        try:
+            hours = float(raw_hours)
+        except (TypeError, ValueError):
+            raise _err("invalid_request", "hours must be a number.", 400) from None
+        if not 0 < hours <= 24 * 30:
+            raise _err("invalid_request", "hours must be positive and at most 720.", 400)
+        rows = await asyncio.to_thread(_activity_errors, root, hours)
+        return _json({"errors": rows})
+    except Exception as exc:  # noqa: BLE001
+        return _fail_open(exc)
+
+
+async def activity_trace(request: Request) -> JSONResponse:
+    try:
+        _guard(request)
+        root = _require_root()
+        trace_id = (request.path_params.get("trace_id", "") or "").strip().lower()
+        if not activity.valid_trace(trace_id):
+            raise _err("invalid_request", "Invalid trace identifier.", 400)
+        result = await asyncio.to_thread(_activity_trace, root, trace_id)
+        if not result.get("spans"):
+            raise _err("not_found", "Trace not found.", 404)
+        return _json(result)
+    except Exception as exc:  # noqa: BLE001
+        return _fail_open(exc)
+
+
 def routes() -> list[Route]:
     # W3 (9B) PDF reader routes register themselves via routes(); imported
     # locally so personal_library_routes stays importable while W3 lands.
@@ -1145,6 +1337,10 @@ def routes() -> list[Route]:
         Route("/api/library/jobs", list_jobs, methods=["GET"]),
         Route("/api/library/jobs/{job_id}", get_job, methods=["GET"]),
         Route("/api/library/jobs/{job_id}/cancel", cancel_job, methods=["POST"]),
+        Route("/api/library/jobs/{job_id}/retry", retry_job, methods=["POST"]),
+        Route("/api/library/activity", activity_recent, methods=["GET"]),
+        Route("/api/library/activity/errors", activity_errors, methods=["GET"]),
+        Route("/api/library/activity/{trace_id}", activity_trace, methods=["GET"]),
         *library_reader.routes(),
         *candidate_routes(),
     ]
