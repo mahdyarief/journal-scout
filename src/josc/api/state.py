@@ -86,12 +86,43 @@ async def _cached(key: Any, factory: Any, offline: bool = False) -> Any:
 # --- request parsing ---------------------------------------------------------
 
 
-def _flag(request: Request, name: str) -> bool:
-    return request.query_params.get(name, "").lower() in ("1", "true", "yes")
+def _params_of(source):
+    """Return query params for a Request, or the mapping itself for POST."""
+    return getattr(source, "query_params", source)
 
 
-def _int(request: Request, name: str, default: Optional[int] = None) -> Optional[int]:
-    raw = request.query_params.get(name)
+def _scalar_str(value):
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def _first_value(params, name):
+    getter = getattr(params, "get", None)
+    return getter(name) if callable(getter) else None
+
+
+def _all_values(params, name):
+    getlist = getattr(params, "getlist", None)
+    if callable(getlist):
+        return list(getlist(name))
+    value = _first_value(params, name)
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    return [value]
+
+
+def _flag(source, name: str) -> bool:
+    raw = _scalar_str(_first_value(_params_of(source), name))
+    return bool(raw) and raw.lower() in ("1", "true", "yes")
+
+
+def _int(source, name: str, default: Optional[int] = None) -> Optional[int]:
+    raw = _scalar_str(_first_value(_params_of(source), name))
     if raw is None or raw == "":
         return default
     try:
@@ -100,18 +131,25 @@ def _int(request: Request, name: str, default: Optional[int] = None) -> Optional
         return default
 
 
-def _sources(request: Request) -> Optional[List[str]]:
-    raw = request.query_params.getlist("source")
-    if not raw:
-        raw = request.query_params.getlist("sources")
+def _sources(source) -> Optional[List[str]]:
+    params = _params_of(source)
     values: List[str] = []
-    for item in raw:
-        values.extend(part.strip() for part in item.split(",") if part.strip())
+    for key in ("source", "sources"):
+        values = []
+        for item in _all_values(params, key):
+            if isinstance(item, (list, tuple)):
+                parts = [_scalar_str(part) for part in item]
+                values.extend(part.strip() for part in parts if part and part.strip())
+            else:
+                text = _scalar_str(item) or ""
+                values.extend(part.strip() for part in text.split(",") if part.strip())
+        if values:
+            break
     return values or None
 
 
-def _text(request: Request, name: str) -> Optional[str]:
-    value = (request.query_params.get(name) or "").strip()
+def _text(source, name: str) -> Optional[str]:
+    value = (_scalar_str(_first_value(_params_of(source), name)) or "").strip()
     return value or None
 
 

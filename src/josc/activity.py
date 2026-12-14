@@ -5,18 +5,25 @@ the caller. With nothing bound, all write helpers are no-ops.
 """
 from __future__ import annotations
 
+import argparse
 from contextlib import contextmanager
 from contextvars import ContextVar
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
 import re
 import sqlite3
+import sys
 import time
 import uuid
 
 MAX_ROWS = 50000
+# Per-process key for query_digest (R14): HMAC keeps repeat queries
+# correlatable within one process lifetime only; digests are not stable
+# across restarts and cannot be dictionary-attacked offline.
+_QUERY_DIGEST_KEY = os.urandom(32)
 _HOURLY = 3600.0
 
 _SCHEMA = """
@@ -82,6 +89,93 @@ def store_for(root) -> Path:
     if override.strip():
         return Path(override).expanduser()
     return Path(root) / ".activity" / "activity.db"
+
+
+SEARCH_CHANNELS = frozenset({"web", "mcp"})
+SEARCH_ERROR_CODES = frozenset({
+    "provider_error", "http_429", "http_5xx", "timeout", "offline",
+    "network_unavailable", "processing_error",
+})
+
+
+def search_log_path(channel) -> Path | None:
+    """Opt-in production search log path for ``channel`` ("web"/"mcp").
+
+    Reads ``JOSC_SEARCH_LOG_DIR``; empty/unset -> ``None`` (nothing logged,
+    behaviour unchanged). Otherwise ``<dir>/search-<channel>.db``. Web and
+    MCP are separate files so either channel can be read/pruned alone.
+    Raises ``ValueError`` for any other channel. Reuses the same store
+    machinery as library activity (``_open_db``/``_prune``/``MAX_ROWS``)
+    when callers bind to the returned path.
+    """
+    if channel not in SEARCH_CHANNELS:
+        raise ValueError(f"Unknown search log channel: {channel!r}")
+    raw = os.environ.get("JOSC_SEARCH_LOG_DIR") or ""
+    if not raw.strip():
+        return None
+    return Path(raw).expanduser() / f"search-{channel}.db"
+
+
+def safe_search_log_path(channel) -> Path | None:
+    """``search_log_path`` that never raises into callers."""
+    try:
+        return search_log_path(channel)
+    except Exception:  # noqa: BLE001 - logging must never break a search
+        return None
+
+
+def search_error_code(exc=None, payload=None) -> str:
+    """Map an exception/payload to a code from the existing allowed set.
+
+    Never returns a Python class name and never echoes raw text: only the
+    fixed codes in ``SEARCH_ERROR_CODES``. HTTP status is read from an
+    attribute or a ``HTTP <code>`` prefix in the message, mirroring
+    ``aggregator._provider_error``.
+    """
+    for candidate in (getattr(exc, "_activity_code", None),
+                      getattr(exc, "error_code", None),
+                      getattr(exc, "code", None)):
+        if isinstance(candidate, str) and candidate in SEARCH_ERROR_CODES:
+            return candidate
+    status = getattr(exc, "status_code", None) or getattr(exc, "status", None)
+    if not isinstance(status, int):
+        status = None
+    texts = []
+    if isinstance(payload, dict):
+        for key in ("error", "message", "external_error"):
+            if payload.get(key):
+                texts.append(str(payload[key]))
+        if status is None:
+            for key in ("http_status", "status_code", "status"):
+                if isinstance(payload.get(key), int):
+                    status = payload[key]
+                    break
+    if exc is not None:
+        texts.append(str(getattr(exc, "message", None) or exc))
+    text = " ".join(texts)
+    if status is None:
+        match = re.search(r"HTTP\s+(\d{3})", text)
+        status = int(match.group(1)) if match else None
+    if status == 429:
+        return "http_429"
+    if status is not None and status >= 500:
+        return "http_5xx"
+    low = text.lower()
+    if "offline" in low:
+        return "offline"
+    if isinstance(exc, (TimeoutError,)) or "timeout" in low or "timed out" in low:
+        return "timeout"
+    if "network" in low or "dns" in low or "connection" in low:
+        return "network_unavailable"
+    if exc is not None:
+        # ProviderError carries a provider attribute; anything else that
+        # escaped build_json is a processing failure, not a provider one.
+        if getattr(exc, "provider", None) or exc.__class__.__name__ == "ProviderError":
+            return "provider_error"
+        return "processing_error"
+    if isinstance(payload, dict) and payload.get("provider"):
+        return "provider_error"
+    return "provider_error"
 
 
 def _check_no_symlink(path: Path) -> None:
@@ -252,10 +346,16 @@ def _detail_json(detail: dict) -> str:
 
 
 def query_digest(text) -> dict:
-    """Length + short hash only, unless JOSC_DEBUG=1."""
+    """Length + keyed 12-hex digest only, unless JOSC_DEBUG=1.
+
+    The digest is HMAC-SHA256 under a per-process random key, so the same
+    query correlates within one process lifetime but not across restarts.
+    """
     text = "" if text is None else str(text)
     out = {"length": len(text),
-           "sha": hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:12]}
+           "sha": hmac.new(_QUERY_DIGEST_KEY,
+                           text.encode("utf-8", "replace"),
+                           hashlib.sha256).hexdigest()[:12]}
     if os.environ.get("JOSC_DEBUG") == "1":
         out["text"] = _redact_str(text)[:300]
     return out
@@ -553,3 +653,42 @@ def errors(path, hours=24):
 
 def _reset_prune_for_tests():
     _last_prune.clear()
+
+
+# ---------------------------------------------------------------- reader CLI
+
+
+def main(argv=None) -> int:
+    """Operator reader: ``python -m josc.activity {recent,trace,errors}``.
+
+    Prints JSON via the existing ``mode=ro`` readers. Never creates the
+    database and exposes nothing over HTTP.
+    """
+    parser = argparse.ArgumentParser(prog="josc.activity",
+                                     description="Read a search/activity log (read-only).")
+    sub = parser.add_subparsers(dest="command", required=True)
+    p_recent = sub.add_parser("recent", help="Most recent traces, newest first.")
+    p_recent.add_argument("--db", required=True)
+    p_recent.add_argument("--limit", type=int, default=100)
+    p_recent.add_argument("--status", default=None)
+    p_trace = sub.add_parser("trace", help="One trace by id.")
+    p_trace.add_argument("--db", required=True)
+    p_trace.add_argument("--trace-id", required=True)
+    p_errors = sub.add_parser("errors", help="Error counts over the last hours.")
+    p_errors.add_argument("--db", required=True)
+    p_errors.add_argument("--hours", type=float, default=24)
+    args = parser.parse_args(argv)
+    db = Path(args.db).expanduser()
+    if args.command == "recent":
+        payload = {"traces": recent(db, limit=args.limit, status=args.status),
+                   "db": db.name}
+    elif args.command == "trace":
+        payload = trace(db, args.trace_id)
+    else:  # errors
+        payload = {"errors": errors(db, hours=args.hours)}
+    print(json.dumps(payload, ensure_ascii=False, default=str))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

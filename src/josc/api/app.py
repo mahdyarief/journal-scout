@@ -99,7 +99,15 @@ class PrivateLibraryCorsStrip:
 
 
 class LibraryAccessLogFilter(logging.Filter):
-    """Strip query strings and client addresses from uvicorn access logs."""
+    """Strip query strings and client addresses from uvicorn access logs.
+
+    Uvicorn's access record is ``(client, method, full_path, version,
+    status)`` where ``full_path`` includes the query string for *every*
+    route (``/mcp``, ``/api/search``, ...). Replace the client address and
+    cut the path at the first ``?`` without assuming a route prefix, so
+    no query text, e-mail, token or IP survives, while method, route and
+    status are kept.
+    """
 
     def filter(self, record):
         try:
@@ -107,10 +115,9 @@ class LibraryAccessLogFilter(logging.Filter):
             if args:
                 args[0] = "-"
                 for index, value in enumerate(args):
-                    if isinstance(value, str) and "?" in value and "/" in value:
+                    if isinstance(value, str) and "/" in value:
                         args[index] = value.split("?", 1)[0]
-                        break
-                record.args = tuple(args)
+            record.args = tuple(args)
         except Exception:
             pass
         return True
@@ -241,9 +248,9 @@ async def lifespan(app: Starlette):
 routes = [
     Route("/api/health", health),
     Route("/api/quota", quota),
-    Route("/api/search", search),
-    Route("/api/search-author", search_author),
-    Route("/api/landscape", landscape),
+    Route("/api/search", search, methods=["GET", "POST"]),
+    Route("/api/search-author", search_author, methods=["GET", "POST"]),
+    Route("/api/landscape", landscape, methods=["GET", "POST"]),
     Route("/api/paper", paper),
     Route("/api/citations", citations),
     Route("/api/references", references),

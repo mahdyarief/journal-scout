@@ -806,7 +806,30 @@ async def search(request: Request) -> JSONResponse:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 20:
             raise _err("invalid_request", "limit must be between 1 and 20.", 400)
         fn = _search(root, query.strip(), mode, limit)
-        return _json(await asyncio.to_thread(fn))
+        # S2: opt-in search log wins; a read-only library logs only there
+        # and never creates/writes anything under the library root (R5).
+        store = activity.safe_search_log_path("web")
+        if store is None:
+            return _json(await asyncio.to_thread(fn))
+        trace_id = activity.new_trace()
+        clean_query = query.strip()
+
+        def _run_bound():
+            with activity.bind(store, trace_id):
+                with activity.span(
+                    "library_search", channel="web",
+                    query_digest=activity.query_digest(clean_query),
+                    mode=mode, limit=limit) as handle:
+                    result = fn()
+                    try:
+                        count = len(result.get("items") or [])
+                    except Exception:  # noqa: BLE001
+                        count = 0
+                    handle.detail["result_count"] = count
+                    handle.detail["count"] = count
+                    return result
+
+        return _json(await asyncio.to_thread(_run_bound), trace_id=trace_id)
     except Exception as exc:  # noqa: BLE001
         return _fail_open(exc)
 

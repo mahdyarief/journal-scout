@@ -31,6 +31,18 @@ Historical entries are reconstructed from the upstream commit history
 - `docs/journal-scout/13-activity-logs.md`: what is logged and redacted,
   Trace ID flow, Web UI and MCP usage, env vars, access control, offline
   transfer and deployment notes
+- Production search log without a writable library: opt-in
+  `JOSC_SEARCH_LOG_DIR` (`search-web.db` / `search-mcp.db`, 0700 dir,
+  0600 file, same retention/cap) for the public and read-only/offline
+  instances, plus a read-only operator CLI (`python -m josc.activity
+  {recent,trace,errors} --db PATH`); no new MCP tool, no new HTTP route
+- Search privacy in logs: `/api/search`, `/api/search-author` and
+  `/api/landscape` also accept POST JSON bodies (GET stays compatible),
+  the web client sends searches by POST so no search text reaches proxy
+  or access-log URLs, `query_digest` is an HMAC-SHA256 under a
+  per-process random key (not stable across restarts), offline stale
+  responses record detail `stale=true`, and the Docker image creates
+  `/data/search-logs` (0700, owned by `josc`)
 
 ## [2.6.0] - 2026-11-24
 
