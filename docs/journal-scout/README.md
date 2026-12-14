@@ -19,6 +19,7 @@ kebenaran tentang repo ini sendiri**.
 | [09-production-readiness.md](09-production-readiness.md) | Audit produksi, kontrak impor otomatis dan bukti yang perlu diuji |
 | [10-library-operations.md](10-library-operations.md) | Operasi lokal, impor dan pemulihan |
 | [11-research-workflow.md](11-research-workflow.md) | Panduan langkah alur penelitian lapisan 9A/9B/10: root web dan MCP, kandidat dari watch, persetujuan dan perlindungan versi, matriks, verifikasi, cadangan dan indeks E5 opsional |
+| [13-activity-logs.md](13-activity-logs.md) | Activity and debug logs: Trace ID flow, what is logged and redacted, Web UI (/library/activity), MCP tools, env vars, retention, access control, offline transfer |
 | [Rencana migrasi](plans/paper-lib-migration.md) | Gelombang 6–10, pembagian empat worker dan pemulihan |
 
 ## Aturan pemeliharaan

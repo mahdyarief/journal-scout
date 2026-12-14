@@ -2,6 +2,7 @@ import asyncio
 import re
 from typing import Any, Dict, Iterable, List, Optional
 
+from . import activity
 from . import bibliometrics as _bibliometrics
 from .metrics import compute_metrics as _compute_metrics
 from .network import build_network, node_id, to_graphml
@@ -23,11 +24,48 @@ def _looks_like_doi(identifier: str) -> bool:
     return bool(identifier and _DOI_SHAPE.match(identifier.strip()))
 
 
+def _provider_error(exc):
+    message = getattr(exc, "message", str(exc)) or ""
+    status = getattr(exc, "status_code", None) or getattr(exc, "status", None)
+    if not isinstance(status, int):
+        match = re.search(r"HTTP\s+(\d{3})", message)
+        status = int(match.group(1)) if match else None
+    if status == 429:
+        code = "http_429"
+    elif status is not None and status >= 500:
+        code = "http_5xx"
+    elif isinstance(exc, (TimeoutError, asyncio.TimeoutError)) or "timeout" in message.lower() or "timed out" in message.lower():
+        code = "timeout"
+    else:
+        code = "provider_error"
+    return code, status
+
+
+async def _run_provider(name, coro):
+    with activity.span("provider:" + name, provider=name) as handle:
+        try:
+            outcome = await coro
+        except Exception as exc:
+            code, status = _provider_error(exc)
+            handle.error_code = code
+            handle.detail["error_code"] = code
+            if status is not None:
+                handle.detail["http_status"] = status
+                handle.detail["status_code"] = status
+            raise
+        count = len(outcome)
+        handle.detail["count"] = count
+        handle.detail["result_count"] = count
+        handle.detail["results"] = count
+        return outcome
+
+
 async def _gather(
     calls: dict[str, Any],
 ) -> "tuple[list[Paper], dict[str, str], dict[str, int]]":
     names = list(calls.keys())
-    results = await asyncio.gather(*calls.values(), return_exceptions=True)
+    wrapped = [_run_provider(name, calls[name]) for name in names]
+    results = await asyncio.gather(*wrapped, return_exceptions=True)
     papers: List[Paper] = []
     errors: Dict[str, str] = {}
     counts: Dict[str, int] = {}
@@ -52,7 +90,10 @@ async def _fan_out(
     the relation lookups (citations/references) output unchanged.
     """
     papers, errors, counts = await _gather(calls)
-    merged = merge_papers(papers)
+    with activity.span("deduplicate", input_count=len(papers)) as handle:
+        merged = merge_papers(papers)
+        handle.detail["output_count"] = len(merged)
+        handle.detail["result_count"] = len(merged)
     result = {
         "results": [p.to_dict() for p in merged],
         "errors": errors,

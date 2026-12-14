@@ -28,6 +28,7 @@ COPY --from=web-build /web/dist ./web/dist
 RUN pip install --no-cache-dir ".[server,web,pdf]"
 
 RUN useradd --create-home --uid 10001 josc
+RUN mkdir -p /data/search-logs && chown josc:josc /data/search-logs && chmod 700 /data/search-logs
 USER josc
 
 EXPOSE 8080

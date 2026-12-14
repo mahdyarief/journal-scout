@@ -14,6 +14,7 @@ import { DocsPage } from "./routes/docs";
 import { LibraryPage } from "./routes/library";
 import { LibraryProjectsPage } from "./routes/libraryProjects";
 import { LibraryImportsPage } from "./routes/libraryImports";
+import { LibraryActivityPage } from "./routes/libraryActivity";
 
 const rootRoute = createRootRoute({ component: AppShell });
 
@@ -112,6 +113,15 @@ const libraryImportsRoute = createRoute({
   component: LibraryImportsPage,
 });
 
+export const libraryActivityRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/library/activity",
+  validateSearch: (search: Record<string, unknown>): { trace?: string } => ({
+    trace: typeof search.trace === "string" ? search.trace : undefined,
+  }),
+  component: LibraryActivityPage,
+});
+
 const routeTree = rootRoute.addChildren([
   searchRoute,
   graphRoute,
@@ -123,6 +133,7 @@ const routeTree = rootRoute.addChildren([
   libraryRoute,
   libraryProjectsRoute,
   libraryImportsRoute,
+  libraryActivityRoute,
 ]);
 
 export const router = createRouter({ routeTree });

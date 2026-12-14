@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, Response
 
+from .. import activity
 from .. import aggregator
 from ..providers import provider_names
 from . import history
@@ -17,11 +18,15 @@ from .state import (
     _flag,
     _identifier,
     _int,
+    _params_of,
     _providers,
+    _scalar_str,
     _sources,
     _store,
     _text,
 )
+
+_MAX_SEARCH_BODY_BYTES = 64 * 1024
 
 
 async def searches(request: Request) -> JSONResponse:
@@ -60,8 +65,51 @@ async def health(request: Request) -> JSONResponse:
     )
 
 
-def _conditions(request: Request) -> Optional[List[Dict[str, Any]]]:
-    raw = (request.query_params.get("conditions") or "").strip()
+async def _form_params(request: Request):
+    """Return ``(params, error)`` for GET or POST search routes.
+
+    GET keeps using the request itself. POST requires a JSON object body
+    of at most 64 KiB with the same parameter names as the query string.
+    """
+    if getattr(request, "method", "GET") != "POST":
+        return request, None
+    headers = getattr(request, "headers", None) or {}
+    content_type = str(headers.get("content-type", ""))
+    media_type = content_type.split(";", 1)[0].strip().lower()
+    if media_type != "application/json":
+        return None, _error(ValueError("Expected Content-Type application/json."), status=415)
+    length = headers.get("content-length")
+    if length is not None:
+        try:
+            size = int(length)
+        except (TypeError, ValueError):
+            return None, _error(ValueError("Invalid Content-Length."))
+        if size > _MAX_SEARCH_BODY_BYTES:
+            return None, _error(ValueError("Request body too large."), status=413)
+    body = b""
+    try:
+        # Stream with a cap: a chunked body without Content-Length must not
+        # be buffered past the limit.
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > _MAX_SEARCH_BODY_BYTES:
+                return None, _error(ValueError("Request body too large."), status=413)
+    except Exception:  # noqa: BLE001
+        return None, _error(ValueError("Request body must be valid JSON."))
+    try:
+        parsed = json.loads(body.decode("utf-8"))
+    except Exception:  # noqa: BLE001
+        return None, _error(ValueError("Request body must be valid JSON."))
+    if not isinstance(parsed, dict):
+        return None, _error(ValueError("Request body must be a JSON object."))
+    return parsed, None
+
+
+def _conditions(source) -> Optional[List[Dict[str, Any]]]:
+    raw = _params_of(source).get("conditions")
+    if isinstance(raw, list):
+        return raw
+    raw = (_scalar_str(raw) or "").strip()
     if not raw:
         return None
     try:
@@ -73,62 +121,118 @@ def _conditions(request: Request) -> Optional[List[Dict[str, Any]]]:
     return parsed
 
 
-async def search(request: Request) -> JSONResponse:
-    query = (request.query_params.get("query") or "").strip()
+def _web_search_binding():
+    """(store_path | None, trace_id | None) for a web search root span.
+
+    S2 store choice: an opt-in ``JOSC_SEARCH_LOG_DIR`` wins
+    (``search-web.db``); otherwise today's behaviour stands -- the writable
+    library store, or nothing. A read-only library with no search log env
+    still gets a trace id for the header (R5) but binds nothing, so
+    ``.activity`` is never created under the library root.
+    """
+    search_path = activity.safe_search_log_path("web")
+    if search_path is not None:
+        return search_path, activity.new_trace()
     try:
-        conditions = _conditions(request)
+        from .personal_library_routes import _resolve_root, _writable
+
+        root = _resolve_root()
+        if root is not None and not _writable():
+            return None, activity.new_trace()
+        if root is not None:
+            return activity.store_for(root), activity.new_trace()
+    except Exception:  # noqa: BLE001 - logging must never break a search
+        return None, None
+    return None, None
+
+
+async def _run_bound_search(store, trace_id, span_name, query_text, detail, factory):
+    """Run ``factory()`` under a root search span when a store is bound.
+
+    The payload is returned unchanged. An exception or an error payload
+    ends the span with a code from the fixed allowed set and a fixed
+    message -- never a class name, never raw text carrying the query.
+    """
+    if store is None:
+        return await factory()
+    with activity.bind(store, trace_id):
+        with activity.span(span_name, channel="web",
+                           query_digest=activity.query_digest(query_text),
+                           **detail) as handle:
+            try:
+                payload = await factory()
+            except Exception as exc:  # noqa: BLE001
+                handle.error_code = activity.search_error_code(exc)
+                handle.message = "Search failed."
+                raise
+            if isinstance(payload, dict):
+                count = len(payload.get("results") or payload.get("items") or [])
+                handle.detail["result_count"] = count
+                handle.detail["count"] = count
+                if payload.get("stale"):
+                    handle.detail["stale"] = True
+                if payload.get("error"):
+                    handle.error_code = activity.search_error_code(payload=payload)
+                    handle.message = "Search failed."
+            return payload
+
+
+async def search(request: Request) -> JSONResponse:
+    params, error = await _form_params(request)
+    if error is not None:
+        return error
+    query = _text(params, "query") or ""
+    try:
+        conditions = _conditions(params)
     except ValueError as exc:
         return _error(exc)
     if not query and not conditions:
         return _error(
             ValueError("Provide either 'query' or a non-empty 'conditions' array.")
         )
-    limit_per_source = _int(request, "limit_per_source", 10)
-    year_from = _int(request, "year_from")
-    year_to = _int(request, "year_to")
-    tech_only = request.query_params.get("tech_only", "").lower() in ("1", "true", "yes")
-    sources = _sources(request)
-    offset = _int(request, "offset", 0)
-    author = _text(request, "author")
-    venue = _text(request, "venue")
-    affiliation = _text(request, "affiliation")
-    issn = _text(request, "issn")
-    orcid = _text(request, "orcid")
-    doi = _text(request, "doi")
-    sort = _text(request, "sort")
-    order = _text(request, "order") or "desc"
-    topic = _text(request, "topic")
+    limit_per_source = _int(params, "limit_per_source", 10)
+    year_from = _int(params, "year_from")
+    year_to = _int(params, "year_to")
+    tech_only = _flag(params, "tech_only")
+    sources = _sources(params)
+    offset = _int(params, "offset", 0)
+    author = _text(params, "author")
+    venue = _text(params, "venue")
+    affiliation = _text(params, "affiliation")
+    issn = _text(params, "issn")
+    orcid = _text(params, "orcid")
+    doi = _text(params, "doi")
+    sort = _text(params, "sort")
+    order = _text(params, "order") or "desc"
+    topic = _text(params, "topic")
     key = ("search", query, conditions, limit_per_source, year_from, year_to,
            tech_only, sources, offset, author, venue, affiliation, issn, orcid,
            doi, sort, order, topic)
-    offline = _flag(request, "offline")
-    try:
-        payload = await _cached(
+    offline = _flag(params, "offline")
+    store, trace_id = _web_search_binding()
+
+    def _factory():
+        return _cached(
             key,
             lambda: aggregator.search_all(
-                _providers(),
-                query,
-                limit_per_source=limit_per_source,
-                year_from=year_from,
-                year_to=year_to,
-                tech_only=tech_only,
-                sources=sources,
-                offset=offset,
-                author=author,
-                venue=venue,
-                affiliation=affiliation,
-                issn=issn,
-                orcid=orcid,
-                doi=doi,
-                sort=sort,
-                order=order,
-                topic=topic,
-                conditions=conditions,
-            ),
-            offline=offline,
-        )
+                _providers(), query, limit_per_source=limit_per_source,
+                year_from=year_from, year_to=year_to, tech_only=tech_only,
+                sources=sources, offset=offset, author=author, venue=venue,
+                affiliation=affiliation, issn=issn, orcid=orcid, doi=doi,
+                sort=sort, order=order, topic=topic, conditions=conditions),
+            offline=offline)
+
+    try:
+        payload = await _run_bound_search(
+            store, trace_id, "search", query,
+            {"sources": list(sources) if sources else [p.name for p in _providers()],
+             "limit_per_source": limit_per_source, "offline": bool(offline)},
+            _factory)
     except Exception as exc:  # noqa: BLE001 - surfaced as a JSON error to the UI
-        return _error(exc)
+        response = _error(exc)
+        if trace_id:
+            response.headers["X-Trace-Id"] = trace_id
+        return response
     if not offline:
         filters = {"author": author, "venue": venue,
                    "affiliation": affiliation, "issn": issn,
@@ -159,24 +263,30 @@ async def search(request: Request) -> JSONResponse:
             payload=payload,
             fingerprint=fingerprint,
         )
-    return JSONResponse(payload)
+    response = JSONResponse(payload)
+    if trace_id:
+        response.headers["X-Trace-Id"] = trace_id
+    return response
 
 
 async def landscape(request: Request) -> JSONResponse:
-    query = (request.query_params.get("query") or "").strip()
+    params, error = await _form_params(request)
+    if error is not None:
+        return error
+    query = _text(params, "query") or ""
     if not query:
         return _error(ValueError("Missing required query parameter 'query'."))
     try:
         payload = await aggregator.build_landscape(
             query,
             providers=_providers(),
-            n_clusters=_int(request, "n_clusters"),
-            limit_per_source=_int(request, "limit_per_source", 50),
-            year_from=_int(request, "year_from"),
-            year_to=_int(request, "year_to"),
-            sources=_sources(request),
-            tech_only=_flag(request, "tech_only"),
-            topic=_text(request, "topic"),
+            n_clusters=_int(params, "n_clusters"),
+            limit_per_source=_int(params, "limit_per_source", 50),
+            year_from=_int(params, "year_from"),
+            year_to=_int(params, "year_to"),
+            sources=_sources(params),
+            tech_only=_flag(params, "tech_only"),
+            topic=_text(params, "topic"),
         )
     except Exception as exc:  # noqa: BLE001
         return _error(exc)
@@ -184,18 +294,23 @@ async def landscape(request: Request) -> JSONResponse:
 
 
 async def search_author(request: Request) -> JSONResponse:
-    author = (request.query_params.get("author") or "").strip()
+    params, error = await _form_params(request)
+    if error is not None:
+        return error
+    author = _text(params, "author") or ""
     if not author:
         return _error(ValueError("Missing required query parameter 'author'."))
-    limit_per_source = _int(request, "limit_per_source", 10)
-    year_from = _int(request, "year_from")
-    year_to = _int(request, "year_to")
-    sources = _sources(request)
-    offset = _int(request, "offset", 0)
+    limit_per_source = _int(params, "limit_per_source", 10)
+    year_from = _int(params, "year_from")
+    year_to = _int(params, "year_to")
+    sources = _sources(params)
+    offset = _int(params, "offset", 0)
     key = ("search_author", author, limit_per_source, year_from, year_to, sources, offset)
-    offline = _flag(request, "offline")
-    try:
-        payload = await _cached(
+    offline = _flag(params, "offline")
+    store, trace_id = _web_search_binding()
+
+    def _factory():
+        return _cached(
             key,
             lambda: aggregator.search_author(
                 _providers(),
@@ -208,9 +323,22 @@ async def search_author(request: Request) -> JSONResponse:
             ),
             offline=offline,
         )
+
+    try:
+        payload = await _run_bound_search(
+            store, trace_id, "search_author", author,
+            {"sources": list(sources) if sources else [p.name for p in _providers()],
+             "limit_per_source": limit_per_source, "offline": bool(offline)},
+            _factory)
     except Exception as exc:  # noqa: BLE001
-        return _error(exc)
-    return JSONResponse(payload)
+        response = _error(exc)
+        if trace_id and store is not None:
+            response.headers["X-Trace-Id"] = trace_id
+        return response
+    response = JSONResponse(payload)
+    if trace_id and store is not None:
+        response.headers["X-Trace-Id"] = trace_id
+    return response
 
 
 async def paper(request: Request) -> JSONResponse:

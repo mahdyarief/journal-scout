@@ -81,8 +81,11 @@ def test_combined_server_renames_legacy_tools(tmp_path, monkeypatch):
     monkeypatch.setattr("josc.library.jobs.start", lambda r: None)
     library = Library(root, [])
     tools = {t.name: t for t in asyncio.run(library.tools())}
-    expected = {"library_" + n for n in LEGACY_TOOLS} | {"search_unified"}
+    # Activity read tools are listed even read-only; activity_retry is not.
+    expected = ({"library_" + n for n in LEGACY_TOOLS} | {"search_unified"}
+                | {"library_activity_recent", "library_activity_trace", "library_activity_errors"})
     assert set(tools) == expected
+    assert "library_activity_retry" not in tools
     # Old unprefixed names are not offered on the combined server.
     assert not (set(tools) & LEGACY_TOOLS)
     # Schema stays closed (additionalProperties=False), as before.

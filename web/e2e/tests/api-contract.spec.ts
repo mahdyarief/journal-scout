@@ -21,7 +21,7 @@ test("capabilities report the scenario mode without local detail when off", asyn
     expect(res.status(), await res.text()).toBe(200);
     const body = await res.json();
     expect(body.enabled).toBe(true);
-    expect(body.writable).toBe(SCENARIO === "write" || SCENARIO === "other-root");
+    expect(body.writable).toBe(SCENARIO === "write" || SCENARIO === "other-root" || SCENARIO === "offline");
     expect(typeof body.max_pdf_bytes).toBe("number");
     expect(typeof body.max_identifiers).toBe("number");
   }

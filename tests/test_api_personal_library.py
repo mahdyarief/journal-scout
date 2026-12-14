@@ -86,7 +86,8 @@ def test_capabilities_disabled_without_web_root(client, monkeypatch):
     r = client.get("/api/library/capabilities")
     assert r.status_code == 200
     assert r.json() == {"enabled": False, "writable": False,
-                        "max_pdf_bytes": 0, "max_identifiers": 0}
+                        "max_pdf_bytes": 0, "max_identifiers": 0,
+                        "network": False, "activity": False, "retry": False}
     assert client.get("/api/library/stats").status_code == 404
     assert client.get("/api/library/stats").json()["code"] == "disabled"
     assert client.get("/api/library/papers").status_code == 404
@@ -100,7 +101,8 @@ def test_capabilities_readonly_and_write(client, web_root, monkeypatch):
     r = client.get("/api/library/capabilities")
     assert r.json() == {"enabled": True, "writable": False,
                         "max_pdf_bytes": plr.MAX_PDF_BYTES,
-                        "max_identifiers": plr.MAX_IDENTIFIERS}
+                        "max_identifiers": plr.MAX_IDENTIFIERS,
+                        "network": True, "activity": True, "retry": False}
     # read-only still allows reads, blocks mutations
     assert client.get("/api/library/stats").status_code == 200
     up = client.post("/api/library/uploads", content=VALID_PDF,

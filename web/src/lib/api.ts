@@ -62,24 +62,24 @@ export function searchPapers(query: string, options: SearchOptions = {}): Promis
   const conditions = (options.conditions ?? []).filter(
     (condition) => condition.value.trim() !== "",
   );
-  return getJson<SearchResponse>("/api/search", {
+  return postJson<SearchResponse>("/api/search", {
     query,
-    limit_per_source: options.limitPerSource,
-    year_from: options.yearFrom,
-    year_to: options.yearTo,
-    tech_only: options.techOnly ? "true" : undefined,
-    offset: options.offset,
-    source: sources.length > 0 ? sources.join(",") : undefined,
-    author: options.author,
-    venue: options.venue,
-    affiliation: options.affiliation,
-    issn: options.issn,
-    orcid: options.orcid,
-    doi: options.doi,
-    sort: options.sort,
-    order: options.order,
-    topic: options.topic,
-    conditions: conditions.length > 0 ? JSON.stringify(conditions) : undefined,
+    ...(options.limitPerSource !== undefined ? { limit_per_source: options.limitPerSource } : {}),
+    ...(options.yearFrom !== undefined ? { year_from: options.yearFrom } : {}),
+    ...(options.yearTo !== undefined ? { year_to: options.yearTo } : {}),
+    ...(options.techOnly !== undefined ? { tech_only: options.techOnly } : {}),
+    ...(options.offset !== undefined ? { offset: options.offset } : {}),
+    ...(sources.length > 0 ? { source: sources } : {}),
+    ...(options.author ? { author: options.author } : {}),
+    ...(options.venue ? { venue: options.venue } : {}),
+    ...(options.affiliation ? { affiliation: options.affiliation } : {}),
+    ...(options.issn ? { issn: options.issn } : {}),
+    ...(options.orcid ? { orcid: options.orcid } : {}),
+    ...(options.doi ? { doi: options.doi } : {}),
+    ...(options.sort ? { sort: options.sort } : {}),
+    ...(options.order ? { order: options.order } : {}),
+    ...(options.topic ? { topic: options.topic } : {}),
+    ...(conditions.length > 0 ? { conditions } : {}),
   });
 }
 
@@ -96,15 +96,17 @@ export function fetchLandscape(
   } = {},
 ): Promise<LandscapeResponse> {
   const sources = options.sources?.filter((source) => source.trim() !== "") ?? [];
-  return getJson<LandscapeResponse>("/api/landscape", {
+  return postJson<LandscapeResponse>("/api/landscape", {
     query,
-    n_clusters: options.nClusters,
-    limit_per_source: options.limitPerSource,
-    year_from: options.yearFrom,
-    year_to: options.yearTo,
-    tech_only: options.techOnly ? "true" : undefined,
-    source: sources.length > 0 ? sources.join(",") : undefined,
-    topic: options.topic,
+    ...(options.nClusters !== undefined ? { n_clusters: options.nClusters } : {}),
+    ...(options.limitPerSource !== undefined
+      ? { limit_per_source: options.limitPerSource }
+      : {}),
+    ...(options.yearFrom !== undefined ? { year_from: options.yearFrom } : {}),
+    ...(options.yearTo !== undefined ? { year_to: options.yearTo } : {}),
+    ...(options.techOnly !== undefined ? { tech_only: options.techOnly } : {}),
+    ...(sources.length > 0 ? { source: sources } : {}),
+    ...(options.topic ? { topic: options.topic } : {}),
   });
 }
 

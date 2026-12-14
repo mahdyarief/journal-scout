@@ -5,6 +5,45 @@ All notable changes to this project will be documented in this file.
 Historical entries are reconstructed from the upstream commit history
 (`3ae2bcc` → `92ae1b7`), not from the development branch.
 
+## [Unreleased]
+
+### Added
+- Activity and debug logs: a private, redacted, bounded span store in
+  `<library root>/.activity/activity.db` (`src/josc/activity.py`) following
+  one Trace ID through search providers, uploads, the job queue, PDF
+  download/validation, ingest and E5 indexing. Readers open `mode=ro`
+  (rollback journal), retention is 7-30 days (default 14), and a read-only
+  web server never creates the store
+- Web UI Activity page (`/library/activity`): live trace list, status/stage
+  filters, 24 h error summary, trace detail tree with diagnosis hints, and
+  idempotent retry of failed items; Trace links and error codes on the
+  Imports page
+- HTTP endpoints under `/api/library/activity` (list, errors, detail,
+  `POST /api/library/jobs/{id}/retry`), `X-Trace-Id` on every
+  `/api/library/*` response, `network`/`activity`/`retry` capabilities,
+  and an ASGI access log plus uvicorn filter that strip query, IP and UA
+- `josc-library transfer` command for the offline private server
+  (loopback/HTTPS only, password from a private file)
+- MCP tools on the private stdio library server only:
+  `library_activity_recent`, `library_activity_trace`,
+  `library_activity_errors`, and `library_activity_retry` (write-enabled
+  servers only)
+- `docs/journal-scout/13-activity-logs.md`: what is logged and redacted,
+  Trace ID flow, Web UI and MCP usage, env vars, access control, offline
+  transfer and deployment notes
+- Production search log without a writable library: opt-in
+  `JOSC_SEARCH_LOG_DIR` (`search-web.db` / `search-mcp.db`, 0700 dir,
+  0600 file, same retention/cap) for the public and read-only/offline
+  instances, plus a read-only operator CLI (`python -m josc.activity
+  {recent,trace,errors} --db PATH`); no new MCP tool, no new HTTP route
+- Search privacy in logs: `/api/search`, `/api/search-author` and
+  `/api/landscape` also accept POST JSON bodies (GET stays compatible),
+  the web client sends searches by POST so no search text reaches proxy
+  or access-log URLs, `query_digest` is an HMAC-SHA256 under a
+  per-process random key (not stable across restarts), offline stale
+  responses record detail `stale=true`, and the Docker image creates
+  `/data/search-logs` (0700, owned by `josc`)
+
 ## [2.6.0] - 2026-11-24
 
 ### Added

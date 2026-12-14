@@ -1,4 +1,5 @@
 import {
+  Activity,
   BarChart3,
   BookOpen,
   ChevronDown,
@@ -73,4 +74,8 @@ export function ImportsIcon({ className }: IconProps) {
 
 export function PdfIcon({ className }: IconProps) {
   return <FileDown className={className} strokeWidth={1.6} aria-hidden="true" />;
+}
+
+export function ActivityIcon({ className }: IconProps) {
+  return <Activity className={className} strokeWidth={1.6} aria-hidden="true" />;
 }

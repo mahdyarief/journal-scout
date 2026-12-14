@@ -8,7 +8,7 @@ import mcp.types as types
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
 
-from . import aggregator, config, consensus_key, pdf_tool, prompts
+from . import activity, aggregator, config, consensus_key, pdf_tool, prompts
 from .abstracts import enrich_abstracts, resolve_abstract
 from .cache import build_cache
 from .corpus import load_corpus
@@ -167,6 +167,19 @@ def _lookup_schema() -> Dict[str, Any]:
 
 def _search_tool(name: str, description: str, schema: Dict[str, Any]) -> types.Tool:
     return types.Tool(name=name, description=description, inputSchema=schema)
+
+
+def _search_result_count(data: Any) -> int:
+    """``len(results)`` / ``items``, or ``local+external`` for the bridge."""
+    if not isinstance(data, dict):
+        return 0
+    if isinstance(data.get("results"), list):
+        return len(data["results"])
+    if isinstance(data.get("items"), list):
+        return len(data["items"])
+    if isinstance(data.get("local"), list) or isinstance(data.get("external"), list):
+        return len(data.get("local") or []) + len(data.get("external") or [])
+    return 0
 
 
 # Lets an agent request only the columns it needs, which is the cheapest way to
@@ -1035,6 +1048,10 @@ async def _build_server():
     @server.call_tool()
     async def _call_tool(tool_name: str, arguments: Dict[str, Any]) -> List[types.TextContent]:
         args = arguments or {}
+        search_logged = tool_name in ("search_all", "search_author") or tool_name in PER_SOURCE_TOOLS
+        is_library_search = tool_name in ("search_unified", "library_search_papers")
+        if search_logged or is_library_search:
+            return await _call_search_logged(tool_name, args)
         if library and tool_name in library.names:
             return await library.call(tool_name, args)
         if tool_name.startswith("library_") or tool_name == "search_unified":
@@ -1068,6 +1085,127 @@ async def _build_server():
         except Exception as e:  # noqa: BLE001 - surface a readable message to the agent
             payload = {"error": str(e)}
         return [types.TextContent(type="text", text=json.dumps(payload, ensure_ascii=False, indent=2))]
+
+    async def _call_search_logged(tool_name: str, args: Dict[str, Any]):
+        """Run a search tool under an opt-in ``mcp:<tool>`` span (S3).
+
+        No-op wrapper when ``JOSC_SEARCH_LOG_DIR`` is unset: payload and
+        tool list are exactly as before. Logging never changes the
+        returned payload. An error payload ends its span with a fixed
+        code from ``activity.SEARCH_ERROR_CODES`` and the fixed message
+        ``"Search failed."`` -- never a class name, never raw text
+        carrying the query. Library tools keep their original semantics:
+        their own exceptions propagate (the span records them first).
+        """
+        store_path = activity.safe_search_log_path("mcp")
+        if store_path is None:
+            if library and tool_name in library.names:
+                return await library.call(tool_name, args)
+            if tool_name.startswith("library_") or tool_name == "search_unified":
+                raise ValueError("Local library tool is disabled")
+            return await _search_payload(tool_name, args)
+
+        query_text = args.get("query") or args.get("author") or ""
+        if not isinstance(query_text, str):
+            query_text = str(query_text)
+        detail: Dict[str, Any] = {
+            "channel": "mcp",
+            "query_digest": activity.query_digest(query_text),
+        }
+        if args.get("sources"):
+            sources = args["sources"]
+            detail["sources"] = [
+                str(s) for s in sources
+            ] if isinstance(sources, (list, tuple)) else [str(sources)]
+        for key_name in ("limit_per_source", "count", "limit"):
+            value = args.get(key_name)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                detail[key_name] = value
+                detail["limit"] = value
+                break
+
+        async def _run():
+            """Return (payload|None, library_result|None); never raises here."""
+            if library and tool_name in library.names:
+                return None, await library.call(tool_name, args)
+            if tool_name.startswith("library_") or tool_name == "search_unified":
+                raise ValueError("Local library tool is disabled")
+            return await _search_payload(tool_name, args), None
+
+        trace_id = activity.new_trace()
+        with activity.bind(store_path, trace_id):
+            with activity.span(f"mcp:{tool_name}", **detail) as handle:
+                try:
+                    payload, library_result = await _run()
+                except ProviderError as exc:
+                    # Non-library tools only: a ProviderError escaping a
+                    # library call is recorded and re-raised so the
+                    # library's own error semantics are preserved.
+                    if library and tool_name in library.names:
+                        handle.error_code = activity.search_error_code(exc)
+                        handle.message = "Search failed."
+                        raise
+                    payload = {"error": exc.message, "provider": exc.provider}
+                    handle.error_code = activity.search_error_code(payload=payload)
+                    handle.message = "Search failed."
+                    handle.detail["result_count"] = 0
+                    handle.detail["count"] = 0
+                    return [types.TextContent(
+                        type="text",
+                        text=json.dumps(payload, ensure_ascii=False, indent=2))]
+                except Exception as exc:  # noqa: BLE001
+                    if library and tool_name in library.names:
+                        handle.error_code = activity.search_error_code(exc)
+                        handle.message = "Search failed."
+                        raise
+                    if tool_name.startswith("library_") or tool_name == "search_unified":
+                        handle.error_code = activity.search_error_code(exc)
+                        handle.message = "Search failed."
+                        raise
+                    payload = {"error": str(exc)}
+                    handle.error_code = activity.search_error_code(exc)
+                    handle.message = "Search failed."
+                    handle.detail["result_count"] = 0
+                    handle.detail["count"] = 0
+                    return [types.TextContent(
+                        type="text",
+                        text=json.dumps(payload, ensure_ascii=False, indent=2))]
+                # Success path: count results for the span detail.
+                if library_result is not None:
+                    data = getattr(library_result, "structuredContent", None)
+                    if not isinstance(data, dict):
+                        data = {}
+                    count = _search_result_count(data)
+                    handle.detail["result_count"] = count
+                    handle.detail["count"] = count
+                    if data.get("error"):
+                        handle.error_code = activity.search_error_code(payload=data)
+                        handle.message = "Search failed."
+                    return library_result
+                data = payload if isinstance(payload, dict) else {}
+                count = _search_result_count(data)
+                handle.detail["result_count"] = count
+                handle.detail["count"] = count
+                if data.get("error"):
+                    handle.error_code = activity.search_error_code(payload=data)
+                    handle.message = "Search failed."
+                return [types.TextContent(
+                    type="text",
+                    text=json.dumps(payload, ensure_ascii=False, indent=2))]
+
+    async def _search_payload(tool_name: str, args: Dict[str, Any]):
+        """The original non-library search dispatch, payload unchanged."""
+        key = (tool_name, json.dumps(args, sort_keys=True, default=str))
+        try:
+            return await cached_call(
+                store,
+                key,
+                lambda: build_json(tool_name, args, providers, scopus_provider),
+            )
+        except ProviderError as exc:
+            return {"error": exc.message, "provider": exc.provider}
+        except Exception as exc:  # noqa: BLE001
+            return {"error": str(exc)}
 
     @server.list_prompts()
     async def _list_prompts() -> List[types.Prompt]:

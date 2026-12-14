@@ -4,16 +4,19 @@
 # Fails fast on: stale/missing dist, port already in use, fixture seeding
 # failure, or a fake DOI provider that does not verify active.
 # Usage: run_e2e.sh <scenario> [playwright args...]
-#   scenarios: write|readonly|disabled|other-root
+#   scenarios: write|readonly|disabled|other-root|offline
 # Env: JOSC_W4_DIST (built web/dist), PORT (default 19554), JOSC_W4_WORK
 #      (parent dir under which a fresh mktemp work dir is created)
+#      JOSC_W4_PY (project python; default $REPO/.venv/bin/python) -- set
+#      this when the project venv lives outside the repo, e.g.
+#      JOSC_W4_PY=/path/to/venv/bin/python
 set -u
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 SCENARIO="${1:-write}"
 PORT="${PORT:-19554}"
 DIST="${JOSC_W4_DIST:-$REPO/web/dist}"
-PY="$REPO/.venv/bin/python"
+PY="${JOSC_W4_PY:-$REPO/.venv/bin/python}"
 
 fail() { echo "run_e2e: $*" >&2; exit 3; }
 
@@ -65,6 +68,11 @@ case "$SCENARIO" in
     seed_root "$ROOT" seed-other
     MODE=write
     ;;
+  offline)
+    ROOT="$WORK/root-offline"
+    seed_root "$ROOT" seed
+    MODE=offline
+    ;;
   *) echo "unknown scenario $SCENARIO" >&2; exit 2 ;;
 esac
 [ -f "$ROOT/pustaka.db" ] || fail "seeded root lacks pustaka.db: $ROOT"
@@ -91,8 +99,15 @@ path, venv_site = sys.argv[1], sys.argv[2]
 with open(path, "w") as fh:
     fh.write("import site; site.addsitedir(%r)\n" % venv_site)
 PYEOF
-cp "$HERE/fixtures/fake_provider.py" "$SITE/sitecustomize.py" \
-  || fail "cannot install fake provider sitecustomize into $SITE"
+python3 - "$SITE/sitecustomize.py" "$HERE/fixtures/fake_provider.py" "$REPO/src" <<'PYEOF' || fail "cannot install fake provider sitecustomize"
+import sys
+site_file, src_file, src_dir = sys.argv[1], sys.argv[2], sys.argv[3]
+with open(src_file) as fh:
+    body = fh.read()
+header = "import sys as _sys\n_sys.path.insert(0, %r)\n" % src_dir
+with open(site_file, "w") as fh:
+    fh.write(header + body)
+PYEOF
 
 # Verify the fake provider is really active before any DOI test runs:
 # resolve() must be the test double and _download must copy the fixture.
@@ -117,8 +132,12 @@ PYEOF
 
 start() { # name root mode
   local name="$1" root="$2" mode="$3"
+  local write_flag=0
+  case "$mode" in
+    write|offline) write_flag=1 ;;
+  esac
   umask 077
-  JOSC_WEB_LIBRARY_ROOT="$root" JOSC_WEB_LIBRARY_WRITE="$mode" JOSC_WEB_DIST="$DIST" \
+  JOSC_WEB_LIBRARY_ROOT="$root" JOSC_WEB_LIBRARY_WRITE="$write_flag" JOSC_WEB_DIST="$DIST" \
     JOSC_W4_API_LOG="$WORK/results/$name-requests.log" \
     W4_FAKE_PROVIDER_PDF="$WORK/provider-fixture.pdf" \
     "$PROVIDER_BIN" "$HERE/start_server.py" "$root" "$mode" "$PORT" "$DIST" \
@@ -137,6 +156,7 @@ case "$SCENARIO" in
   write|readonly) start "$SCENARIO" "$ROOT" "$MODE" ;;
   disabled)       start disabled "$ROOT" "$MODE" ;;
   other-root)     start other "$ROOT" "$MODE" ;;
+  offline)        start offline "$ROOT" "$MODE" ;;
 esac
 
 export E2E_BASE_URL="http://127.0.0.1:$PORT"

@@ -14,6 +14,9 @@ export type LibraryCapabilities = {
   writable: boolean;
   max_pdf_bytes: number | null;
   max_identifiers: number | null;
+  network?: boolean;
+  activity?: boolean;
+  retry?: boolean;
 };
 
 export type LibraryDenseIndex =
@@ -50,6 +53,8 @@ export type LibraryJobItem = {
   attempts: number;
   result: LibraryJobItemResult | string | null;
   error: string | null;
+  error_code?: string | null;
+  retryable?: boolean;
   identifier?: string | null;
   alias?: string | null;
   duplicate?: boolean;
@@ -192,6 +197,14 @@ export function getJob(jobId: string, signal?: AbortSignal): Promise<LibraryJob>
 
 export function cancelJob(jobId: string): Promise<LibraryJob> {
   return transport(`/jobs/${encodeURIComponent(jobId)}/cancel`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  }) as Promise<LibraryJob>;
+}
+
+export function retryLibraryJob(jobId: string): Promise<LibraryJob> {
+  return transport(`/jobs/${encodeURIComponent(jobId)}/retry`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: "{}",

@@ -13,6 +13,7 @@ import tempfile
 import time
 import unicodedata
 
+from .. import activity
 from ..utils import normalize_doi, parse_year
 from .build_chunks import build_one
 
@@ -335,10 +336,17 @@ def ingest(root: Path, pdf: Path, *, alias: str, metadata: dict | None = None) -
         con.execute("PRAGMA foreign_keys=ON")
         directory.mkdir(exist_ok=True, mode=0o700)
         with tempfile.NamedTemporaryFile(dir=directory, prefix=".import-") as staged:
-            digest = _copy_pdf(pdf, staged)
-            expected = (metadata or {}).get("_expected_sha256")
-            if expected is not None and expected != digest:
-                raise ValueError("PDF SHA-256 differs from the submitted version")
+            with activity.span("validate_pdf") as _val:
+                try:
+                    digest = _copy_pdf(pdf, staged)
+                except Exception as exc:
+                    if "Missing PDF signature" in str(exc):
+                        _val.error_code = "not_pdf"
+                    raise
+                expected = (metadata or {}).get("_expected_sha256")
+                if expected is not None and expected != digest:
+                    _val.error_code = "sha_mismatch"
+                    raise ValueError("PDF SHA-256 differs from the submitted version")
             with con:
                 con.execute("BEGIN IMMEDIATE")
                 _tables(con)
@@ -346,24 +354,32 @@ def ingest(root: Path, pdf: Path, *, alias: str, metadata: dict | None = None) -
                 if result:
                     return result
             path = Path(staged.name)
-            body, hint = _extract(path)
+            with activity.span("extract_text") as _ext:
+                try:
+                    body, hint = _extract(path)
+                except Exception:
+                    _ext.error_code = "extract_failed"
+                    raise
+                _ext.detail["chars"] = len(body)
+                _ext.detail["needs_ocr"] = not any(c.isalnum() for c in body)
             parsed = _metadata(metadata or {}, body, hint)
             with con:
                 con.execute("BEGIN IMMEDIATE")
                 result = _existing(con, root, alias, digest)
                 if result:
                     return result
-                result = _register(con, path, alias, digest, body, parsed)
-                target = directory / (result["paper_key"] + ".pdf")
-                try:
-                    os.link(path, target)
-                except FileExistsError:
-                    # A previous process could have stopped just before its DB commit.
-                    if not _same(target, digest):
-                        raise ValueError("Managed PDF path already exists with different contents")
-                fd = os.open(directory, os.O_RDONLY)
-                try:
-                    os.fsync(fd)
-                finally:
-                    os.close(fd)
-                return result
+                with activity.span("save_metadata_fts"):
+                    result = _register(con, path, alias, digest, body, parsed)
+                    target = directory / (result["paper_key"] + ".pdf")
+                    try:
+                        os.link(path, target)
+                    except FileExistsError:
+                        # A previous process could have stopped just before its DB commit.
+                        if not _same(target, digest):
+                            raise ValueError("Managed PDF path already exists with different contents")
+                    fd = os.open(directory, os.O_RDONLY)
+                    try:
+                        os.fsync(fd)
+                    finally:
+                        os.close(fd)
+                    return result

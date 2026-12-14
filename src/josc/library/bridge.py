@@ -9,7 +9,7 @@ from typing import Annotated, Any
 from mcp import types
 from pydantic import Field
 
-from .. import aggregator
+from .. import activity, aggregator
 from ..utils import normalize_doi
 from . import indexing
 from .acquisition import ARXIV
@@ -17,6 +17,10 @@ from .paper_mcp import Options, MAX_BYTES, create_server, open_catalog
 
 Short = Annotated[str, Field(min_length=1, max_length=256)]
 ReadLimit = Annotated[int, Field(ge=1, le=20, strict=True)]
+ActivityLimit = Annotated[int, Field(ge=1, le=200, strict=True)]
+ActivityHours = Annotated[int, Field(ge=1, le=720, strict=True)]
+READ = types.ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                             idempotentHint=True, openWorldHint=False)
 WRITE = types.ToolAnnotations(readOnlyHint=False, destructiveHint=False,
                               idempotentHint=True, openWorldHint=True)
 
@@ -161,6 +165,16 @@ def _register_writes(api, root, auto, research_db=None):
         jobs.cancel(root, job_id)
         return jobs.status(root, job_id)
 
+    @api.tool(annotations=WRITE)
+    def activity_retry(job_id: Short) -> dict[str, Any]:
+        """Requeue the failed retryable items of a job and restart the worker.
+
+        Registered only with JOSC_LIBRARY_WRITE=1. Idempotent: a job with no
+        failed retryable items is returned unchanged."""
+        jobs.retry(root, job_id)
+        jobs.start(root)
+        return jobs.status(root, job_id)
+
     if auto:
         @api.tool(annotations=WRITE)
         def get_pdf(identifier: Short, sources: list[Short] | None = None,
@@ -171,6 +185,47 @@ def _register_writes(api, root, auto, research_db=None):
             item = _item(identifier, sources)
             token = request_id or hashlib.sha256(json.dumps(item, sort_keys=True).encode()).hexdigest()
             return _submit(root, token, [item])
+
+
+def _register_activity_reads(api, root):
+    """Read-only activity tools; safe on read-only mounts (mode=ro readers).
+
+    The readers never create the store: a missing activity.db yields empty
+    results, so this path works without JOSC_LIBRARY_WRITE=1.
+    """
+    store = activity.store_for(root)
+
+    @api.tool(annotations=READ)
+    def activity_recent(limit: ActivityLimit = 100, status: str | None = None,
+                        name: str | None = None) -> dict[str, Any]:
+        """Most recent activity traces, newest first. Limit 1-200.
+
+        status filters by the trace's worst span status (info, success,
+        running, error); name filters by the root span name (e.g. upload,
+        save_to_library, search). Returns {traces:[...]}; empty when the
+        activity store does not exist yet.
+        """
+        return {"traces": activity.recent(store, limit=limit, status=status, name=name)}
+
+    @api.tool(annotations=READ)
+    def activity_trace(trace_id: Short) -> dict[str, Any]:
+        """One trace by id: flat spans, span tree and diagnosis hints.
+
+        trace_id is a 32-char hex id (also the id in the X-Trace-Id response
+        header and, for library jobs, the job_id). Unknown ids return empty
+        spans, not an error.
+        """
+        if not activity.valid_trace(trace_id):
+            raise ValueError("Invalid trace_id")
+        return activity.trace(store, trace_id)
+
+    @api.tool(annotations=READ)
+    def activity_errors(hours: ActivityHours = 24) -> dict[str, Any]:
+        """Error counts by span name and error code over the last hours (1-720).
+
+        Returns {errors:[{name,error_code,count,last_seen}]}.
+        """
+        return {"errors": activity.errors(store, hours=hours)}
 
 
 class Library:
@@ -185,6 +240,7 @@ class Library:
         with open_catalog(self.options.db) as db:
             db.execute("SELECT key FROM papers LIMIT 1")
         self.api = create_server(self.options)
+        _register_activity_reads(self.api, root)
         if write:
             _register_writes(self.api, root, auto, research_db=research_db)
 
