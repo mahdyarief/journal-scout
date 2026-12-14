@@ -43,6 +43,10 @@ Historical entries are reconstructed from the upstream commit history
   per-process random key (not stable across restarts), offline stale
   responses record detail `stale=true`, and the Docker image creates
   `/data/search-logs` (0700, owned by `josc`)
+- Reader CLI (`python -m josc.activity`) prints a `cannot_read` JSON line
+  to stderr and exits 2 when the operator has no read permission on the
+  log database, instead of a traceback; a missing database still gives
+  the empty result with exit 0
 
 ## [2.6.0] - 2026-11-24
 

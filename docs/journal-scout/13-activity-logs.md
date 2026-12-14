@@ -154,6 +154,10 @@ docker exec <container> python -m josc.activity errors --db /path/search-mcp.db 
 
 Access is limited to whoever can exec into the container or read the
 0700 search-log volume, the same trust boundary as the container itself.
+If the operator lacks read permission (the wrong user id), the CLI prints
+`{"error":"cannot_read","db":"<basename>","hint":"run as the owner of the log volume"}`
+to stderr and exits 2; a missing database still prints the empty result
+with exit 0.
 
 ### Search privacy in logs
 

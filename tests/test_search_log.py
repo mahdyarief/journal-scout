@@ -7,12 +7,15 @@ separate files. Unset env -> nothing logged, behaviour unchanged (incl.
 write of nothing anywhere, no new MCP tool, no new HTTP route).
 
 Also covers S4: the uvicorn access filter strips client address and query
-strings for every route, and S5: the read-only ``python -m josc.activity``
-reader CLI never creates a missing DB.
+strings for every route, S5: the read-only ``python -m josc.activity``
+reader CLI never creates a missing DB, and R17: an unreadable DB gives one
+``cannot_read`` JSON line on stderr and exit 2, not a traceback.
 """
 import asyncio
 import hashlib
+import json
 import logging
+import os
 import re
 import sqlite3
 import time
@@ -513,6 +516,87 @@ def test_reader_cli_never_creates_db(tmp_path, capsys):
     assert activity.main(["errors", "--db", str(missing)]) == 0
     _json.loads(capsys.readouterr().out)
     assert not missing.exists()
+
+
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0,
+                    reason="chmod 000 does not block root")
+def test_reader_cli_unreadable_db(search_log, capsys, monkeypatch):
+    db = search_log / "search-web.db"
+    tid = "b" * 32
+    with activity.bind(db, tid):
+        with activity.span("search", channel="web"):
+            pass
+    assert db.exists()
+    # Readers' return values are unchanged for an unreadable DB.
+    db.chmod(0o000)
+    try:
+        assert activity.recent(db) == []
+        assert activity.trace(db, tid) == {"trace_id": tid, "spans": [],
+                                            "tree": [], "diagnosis": []}
+        assert activity.errors(db) == []
+        cases = (["recent", "--db", str(db)],
+                 ["trace", "--db", str(db), "--trace-id", tid],
+                 ["errors", "--db", str(db)])
+        for argv in cases:
+            captured = capsys.readouterr()
+            assert activity.main(argv) == 2
+            captured = capsys.readouterr()
+            assert captured.out == ""
+            payload = json.loads(captured.err)
+            assert payload == {"error": "cannot_read", "db": "search-web.db",
+                               "hint": "run as the owner of the log volume"}
+            assert captured.err.count("cannot_read") == 1
+            # No traceback, no absolute path in the diagnostic.
+            assert "PermissionError" not in captured.err
+            assert "Traceback" not in captured.err
+            assert str(search_log) not in captured.err
+            assert str(db) not in captured.err
+        # Restoring access returns the CLI to normal (exit 0, JSON on stdout).
+        db.chmod(0o600)
+        assert activity.main(["recent", "--db", str(db)]) == 0
+        payload = json.loads(capsys.readouterr().out)
+        assert payload["db"] == "search-web.db"
+        assert payload["traces"][0]["trace_id"] == tid
+    finally:
+        db.chmod(0o600)
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0,
+    reason="needs a non-root POSIX user")
+def test_reader_cli_unreadable_dir(tmp_path, capsys):
+    db = tmp_path / "locked" / "search-web.db"
+    db.parent.mkdir()
+    db.write_bytes(sqlite3.connect(str(db)).execute("SELECT 1").fetchone() and b"")
+    db.parent.chmod(0o000)
+    try:
+        assert activity.main(["recent", "--db", str(db)]) == 2
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert json.loads(captured.err) == {
+            "error": "cannot_read", "db": "search-web.db",
+            "hint": "run as the owner of the log volume"}
+    finally:
+        db.parent.chmod(0o700)
+
+
+def test_reader_cli_missing_in_unreadable_dir(tmp_path, capsys):
+    # A missing db under a parent that cannot be stat'ed is unreadable
+    # too: nothing can be said about a file we cannot see. (As root the
+    # stat succeeds and the old empty result is kept.)
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        pytest.skip("chmod 000 does not block root")
+    db = tmp_path / "locked" / "missing.db"
+    db.parent.mkdir()
+    db.parent.chmod(0o000)
+    try:
+        assert activity.main(["recent", "--db", str(db)]) == 2
+        captured = capsys.readouterr()
+        payload = json.loads(captured.err)
+        assert payload["error"] == "cannot_read"
+        assert payload["db"] == "missing.db"
+    finally:
+        db.parent.chmod(0o700)
 
 
 # ---------------------------------------------------------------- retention
