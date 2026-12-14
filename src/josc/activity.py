@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import stat
 import sys
 import time
 import uuid
@@ -658,6 +659,31 @@ def _reset_prune_for_tests():
 # ---------------------------------------------------------------- reader CLI
 
 
+def _unreadable_db(path) -> bool:
+    """True when ``path`` exists but cannot be stat'ed or opened (R17).
+
+    A missing path is not unreadable: FileNotFoundError (including a
+    dangling symlink) returns False so readers keep their empty result.
+    Non-regular files keep the readers' current empty result too.
+    """
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    if not stat.S_ISREG(info.st_mode):
+        return False
+    try:
+        with path.open("rb"):
+            pass
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return False
+
+
 def main(argv=None) -> int:
     """Operator reader: ``python -m josc.activity {recent,trace,errors}``.
 
@@ -679,6 +705,11 @@ def main(argv=None) -> int:
     p_errors.add_argument("--hours", type=float, default=24)
     args = parser.parse_args(argv)
     db = Path(args.db).expanduser()
+    if _unreadable_db(db):
+        print(json.dumps({"error": "cannot_read", "db": db.name,
+                          "hint": "run as the owner of the log volume"}),
+              file=sys.stderr)
+        return 2
     if args.command == "recent":
         payload = {"traces": recent(db, limit=args.limit, status=args.status),
                    "db": db.name}
